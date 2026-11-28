@@ -1,22 +1,10 @@
 # Changelog
 
-## [Unreleased]
+## [0.5.19] - 2026-11-28
 
-### Changed
+### Bug Fixes
 
-- Support Pi 1.7.0 modular and bundled runtimes; keep unknown native identities on safe fallback.
-- Make read-only tool activation opt-in so styling preserves active-tool restrictions by default.
-- Use native tool durations and remapped expansion keys; honor self-shell output padding.
-
-### Fixed
-
-- Preserve later header/footer owners during cleanup and skip auto-theme when disabled.
-- Publish completed background Git refreshes to the status snapshot.
-- Preserve the styled editor's hidden-below scroll indicator.
-
-### Testing
-
-- Validate Pi 1.6.0 and 1.7.0 in CI, share native-artifact runtime selection, and add lifecycle/rendering regressions.
+- *(compat)* Support Pi 1.7 and harden rendering lifecycle
 
 ## [0.5.18] - 2026-11-20
 
