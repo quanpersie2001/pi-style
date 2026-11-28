@@ -23,15 +23,16 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
 
-      - run: npm ci
-
-      - name: Select Pi runtime
+      - name: Select compatibility runtime
+        if: matrix.pi-version != '1.7.0'
         run: >-
-          npm install --no-save --package-lock=false
+          npm install --package-lock-only --ignore-scripts --save-dev --save-prefix='~'
           @earendil-works/pi-agent-core@${{ matrix.pi-version }}
           @earendil-works/pi-ai@${{ matrix.pi-version }}
           @earendil-works/pi-coding-agent@${{ matrix.pi-version }}
           @earendil-works/pi-tui@${{ matrix.pi-version }}
+
+      - run: npm ci
 
       - name: Typecheck
         run: npm run typecheck
