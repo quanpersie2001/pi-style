@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.20] - 2026-11-28
+
+### Bug Fixes
+
+- *(ci)* Complete npm 10 lockfile and persist release version bumps
+- *(ci)* Prepare compatibility lock before clean installation
+
 ## [0.5.19] - 2026-11-28
 
 ### Bug Fixes
