@@ -1,7 +1,5 @@
 import { deepStrictEqual, strictEqual } from "node:assert";
-import { readFileSync } from "node:fs";
 import { cpus } from "node:os";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type * as Pi from "@earendil-works/pi-coding-agent";
 import { bench, describe, vi } from "vitest";
@@ -16,10 +14,9 @@ import {
 	targetSpecs,
 } from "../../extension-src/pi-style/pi/compatibility-probe.js";
 
+import { piRuntimeRoot, piRuntimeVersion as version } from "../helpers/pi-runtime.js";
+
 // Explicit, non-CI: npx vitest bench --run test/performance/presentation-buffer.bench.ts
-const root = fileURLToPath(new URL("../../node_modules/@earendil-works/pi-coding-agent/", import.meta.url));
-const version = JSON.parse(readFileSync(`${root}package.json`, "utf8")).version;
-strictEqual(version, "1.5.2");
 console.info(
 	JSON.stringify({
 		node: process.version,
@@ -67,7 +64,7 @@ function blocks(count: number): AssistantMessage["content"] {
 	}));
 }
 for (const artifact of ["index.js", "bundle/index.js"]) {
-	const host: typeof Pi = await import(pathToFileURL(`${root}dist/${artifact}`).href);
+	const host: typeof Pi = await import(new URL(`dist/${artifact}`, piRuntimeRoot).href);
 	host.initTheme("dark", false);
 	// Same isolated target redirection as identity-artifacts.test.ts: the CLI's
 	// bundled class is distinct from the modular import used by the probe.

@@ -132,3 +132,85 @@ describe("boxed bash execution display", () => {
 		expect(renderBashExecutionBox({}, [50])).toBeUndefined();
 	});
 });
+
+describe("Pi 1.7 native bash semantics", () => {
+	it.each(["index.js", "bundle/index.js"])(
+		"retains truncation errors and restored expansion in %s",
+		async (artifact) => {
+			const { piRuntimeRoot, piRuntimeVersion } = await import("../helpers/pi-runtime.js");
+			if (piRuntimeVersion !== "1.7.0") return;
+			const host = await import(new URL(`dist/${artifact}`, piRuntimeRoot).href);
+			host.initTheme("dark", false);
+			setBashExecutionTheme(createFakeTheme());
+			const mode = Object.create(host.InteractiveMode.prototype);
+			mode.ui = fakeUi();
+			mode.outputPad = 1;
+			mode.toolOutputExpanded = true;
+			const { Container } = await import("@earendil-works/pi-tui");
+			mode.chatContainer = new Container();
+			host.InteractiveMode.prototype.addMessageToChat.call(mode, {
+				role: "bashExecution",
+				command: "many lines",
+				output: Array.from({ length: 30 }, (_, i) => `line-${i}`).join("\n"),
+				exitCode: 0,
+				cancelled: false,
+				truncated: true,
+				fullOutputError: "disk full",
+			});
+			const component = mode.chatContainer.children[0];
+			expect(component.fullOutputError).toBe("disk full");
+			expect(component.expanded).toBe(true);
+			expect(Object.hasOwn(host.BashExecutionComponent.prototype, "render")).toBe(false);
+			const render = () => renderBashExecutionBox(component, [80])?.map(plain).join("\n");
+			expect(render()).toContain("Could not save the full output: disk full");
+			expect(render()).toContain("line-0");
+			component.setExpanded(false);
+			expect(render()).not.toContain("line-0");
+			component.setExpanded(true);
+			expect(render()).toContain("line-0");
+			setBashExecutionTheme(undefined);
+		},
+	);
+
+	it.each(["index.js", "bundle/index.js"])(
+		"uses the remapped app interrupt, not selection cancel, in %s",
+		async (artifact) => {
+			const { piRuntimeRoot, piRuntimeVersion } = await import("../helpers/pi-runtime.js");
+			if (piRuntimeVersion !== "1.7.0") return;
+			const host = await import(new URL(`dist/${artifact}`, piRuntimeRoot).href);
+			host.initTheme("dark", false);
+			let tui: typeof import("@earendil-works/pi-tui");
+			if (artifact === "index.js") {
+				tui = await import(new URL("../pi-tui/dist/index.js", piRuntimeRoot).href);
+			} else {
+				// Locate the bundle's exported runtime-local tui, not the modular singleton.
+				const { readdirSync, readFileSync } = await import("node:fs");
+				const chunks = new URL("dist/bundle/chunks/", piRuntimeRoot);
+				const chunk = readdirSync(chunks).find(
+					(name) =>
+						name.endsWith(".js") && /export\{[^}]*\bsetKeybindings\b/.test(readFileSync(new URL(name, chunks), "utf8")),
+				);
+				if (!chunk) throw new Error("Bundled tui keybinding exports not found");
+				tui = await import(new URL(chunk, chunks).href);
+			}
+			const previous = tui.getKeybindings();
+			try {
+				tui.setKeybindings(
+					new tui.KeybindingsManager({
+						"app.interrupt": { defaultKeys: ["ctrl+x"] },
+						"tui.select.cancel": { defaultKeys: ["escape"] },
+					}),
+				);
+				setBashExecutionTheme(createFakeTheme());
+				const component = new host.BashExecutionComponent("echo hi", fakeUi());
+				const output = renderBashExecutionBox(component, [80])?.map(plain).join("\n");
+				expect(output).toContain("ctrl+x to cancel");
+				expect(output).not.toContain("esc to cancel");
+				component.setComplete(0, false);
+			} finally {
+				tui.setKeybindings(previous);
+				setBashExecutionTheme(undefined);
+			}
+		},
+	);
+});

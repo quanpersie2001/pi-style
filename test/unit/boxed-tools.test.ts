@@ -7,6 +7,7 @@ import {
 	parseSkillBlock,
 	SkillInvocationMessageComponent,
 } from "@earendil-works/pi-coding-agent";
+import { Box } from "@earendil-works/pi-tui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setSpecialBlockTheme } from "../../extension-src/pi-style/features/messages/special-blocks.js";
 import { EMPTY_BATCH_COMPONENT } from "../../extension-src/pi-style/features/tools/boxed/batch.js";
@@ -921,7 +922,7 @@ describe("boxed tool decoration owner", () => {
 		// getCallRenderer returns undefined and updateDisplay would fall back to a
 		// plain Text. The decoration owner must substitute a boxed fallback renderer.
 		const native = () => undefined;
-		const instance = { toolName: "TaskUpdate" };
+		const instance = { toolName: "TaskUpdate", contentBox: new Box(1, 1) };
 		const callRenderer = owner.decorateToolRendererSelection("tool-call-renderer", native, instance, []);
 		expect(typeof callRenderer).toBe("function");
 		const ctx = context({ args: { taskId: "2" } });
@@ -955,7 +956,7 @@ describe("boxed tool decoration owner", () => {
 				return [`native ${args.path ?? ""}`];
 			},
 		});
-		const instance = { toolName: "read" };
+		const instance = { toolName: "read", contentBox: new Box(1, 1) };
 		const wrapped = owner.decorateToolRendererSelection("tool-call-renderer", native, instance, []);
 		expect(typeof wrapped).toBe("function");
 		const component = (wrapped as (args: unknown, theme: unknown, context: unknown) => { render(w: number): string[] })(
@@ -980,7 +981,7 @@ describe("boxed tool decoration owner", () => {
 			setToolsRenderConfig({ collapseAfterTurn: true, collapseMutatingTools: false });
 			const owner = createToolDecorationOwner({ style: "compact-box" });
 			const native = () => undefined;
-			const instance = { toolName: "TaskUpdate" };
+			const instance = { toolName: "TaskUpdate", contentBox: new Box(1, 1) };
 			const callRenderer = owner.decorateToolRendererSelection("tool-call-renderer", native, instance, []);
 			const resultRenderer = owner.decorateToolRendererSelection("tool-result-renderer", native, instance, []);
 			expect(typeof callRenderer).toBe("function");

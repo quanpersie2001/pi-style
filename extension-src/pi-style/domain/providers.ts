@@ -11,7 +11,10 @@ export interface GitCommandRunner {
 }
 
 export interface GitProvider {
+	/** May return stale data while refreshing; subscribe for background completion. */
 	get(cwd: string): Promise<GitSnapshot>;
+	/** Completed, non-superseded refreshes (including errors), no replay. Disposal clears listeners. */
+	subscribe(listener: (cwd: string, value: GitSnapshot) => void): () => void;
 	invalidate(cwd?: string): void;
 	dispose(): void;
 }

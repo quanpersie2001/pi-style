@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeConfig } from "../../extension-src/pi-style/domain/config-normalization.js";
-import { installStartup } from "../../extension-src/pi-style/features/startup/index.js";
+import { installStartup, type StartupHost } from "../../extension-src/pi-style/features/startup/index.js";
 import piStyleExtension, { __setCompatibilityTestHooks } from "../../extension-src/pi-style/pi/index.js";
 import { FakePiHost } from "../helpers/fake-pi-host.js";
 
@@ -20,33 +20,35 @@ function injectedStartupConfig(mode: "compact" | "overlay") {
 describe("startup lifecycle integration", () => {
 	const snapshot = { reason: "startup" as const, model: "test", thinkingLevel: "high" as const };
 	const compact = normalizeConfig({ startup: { mode: "compact" } });
-	it("acquires an empty observable header and restores it exactly", () => {
+	it("uses the public header setter and restores native on own cleanup", () => {
 		let owner: unknown;
 		const host = {
 			mode: "tui",
 			hasUI: true,
 			setHeader: (value: unknown) => (owner = value),
-			getHeaderFactory: () => owner,
 		};
 		const installation = installStartup({ host, config: compact, snapshot, generation: 1 });
 		expect(owner).toBeTypeOf("function");
 		installation?.dispose();
 		expect(owner).toBeUndefined();
 	});
-	it("preserves a pre-existing or later header owner", () => {
-		const existing = () => [];
-		let owner: unknown = existing;
-		const host = {
+	it("claims the public header and preserves a later owner through native disposal", () => {
+		let owner: unknown = () => [];
+		let component: { dispose?(): void } | undefined;
+		const host: StartupHost = {
 			mode: "tui",
 			hasUI: true,
-			setHeader: (value: unknown) => (owner = value),
-			getHeaderFactory: () => owner,
+			setHeader(factory) {
+				component?.dispose?.();
+				component = factory?.({}, {});
+				owner = factory;
+			},
 		};
-		expect(installStartup({ host, config: compact, snapshot, generation: 1 })).toBeUndefined();
-		owner = undefined;
-		const installation = installStartup({ host, config: compact, snapshot, generation: 2 });
-		const later = () => [];
-		owner = later;
+		// Pi exposes no public getter for inspecting an existing header owner.
+		const installation = installStartup({ host, config: compact, snapshot, generation: 1 });
+		expect(installation).toBeDefined();
+		const later = () => ({ render: () => ["later"], invalidate() {} });
+		host.setHeader?.(later);
 		installation?.dispose();
 		expect(owner).toBe(later);
 	});

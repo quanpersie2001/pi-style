@@ -26,8 +26,13 @@ import { AdaptiveDiffComponent, buildSplitRows, countDiffStats } from "../../../
 import { parseSimpleBashCommand } from "./command-shape.js";
 import { pluralForm, TREE_INDENT } from "./output-tree.js";
 import { compactToolPath, TOOL_PATH_MAX_WIDTH } from "./path.js";
-import { getStateElapsedMs } from "./session-config.js";
-import { type BoxedToolContext, getStateRenderCacheKey, memoizedStateComponent } from "./shared.js";
+import {
+	type BoxedToolContext,
+	getStateRenderCacheKey,
+	memoizedStateComponent,
+	stateElapsedMs,
+	toolExpandHint,
+} from "./shared.js";
 
 // ── Classification ──────────────────────────────────────────────────────────
 
@@ -1923,6 +1928,9 @@ export function renderGitDiffResult(
 			"git-diff-result",
 			theme,
 			context.state,
+			toolExpandHint(context, "more"),
+			toolExpandHint(context, "to show full diff"),
+			stateElapsedMs(context) ?? "",
 			String(parsed.show),
 			String(expanded),
 			parsed.files.length,
@@ -1941,7 +1949,7 @@ function buildGitDiffResultComponent(
 	expanded: boolean,
 	context: BoxedToolContext,
 ): Component {
-	const elapsedMs = getStateElapsedMs(context.state);
+	const elapsedMs = stateElapsedMs(context);
 	const fileCount = parsed.files.length;
 
 	const footerParts: string[] = [];
@@ -1986,8 +1994,10 @@ function buildGitDiffResultComponent(
 				file.body.length <= GIT_DIFF_MAX_HIGHLIGHT_CHARS &&
 				rows.length <= GIT_DIFF_MAX_HIGHLIGHT_ROWS;
 			const maxRows = expanded ? GIT_DIFF_MAX_ROWS_EXPANDED : GIT_DIFF_MAX_ROWS_COLLAPSED;
-			const view = new AdaptiveDiffComponent(theme, rows, maxRows, shouldHighlight ? language : undefined);
-			const expandHint = !expanded && view.hasCollapsed() ? "Ctrl+O more" : undefined;
+			const view = new AdaptiveDiffComponent(theme, rows, maxRows, shouldHighlight ? language : undefined, {
+				expandHint: toolExpandHint(context, "to show full diff"),
+			});
+			const expandHint = !expanded && view.hasCollapsed() ? toolExpandHint(context, "more") : undefined;
 			fileBoxes.push({
 				topLabel: fileBoxTopLabel(theme, file.path, countDiffStats(file.body)),
 				resultComponent: renderBoxedToolResult(theme, view, {

@@ -1,4 +1,5 @@
 import type { ToolRenderers } from "@earendil-works/pi-coding-agent";
+import { Box } from "@earendil-works/pi-tui";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { resetBatchRegistry } from "../../extension-src/pi-style/features/tools/boxed/batch.js";
 import * as boxed from "../../extension-src/pi-style/features/tools/boxed/index.js";
@@ -152,9 +153,12 @@ describe("public built-in renderer adapter", () => {
 		const ctx = context();
 		const selected = route.resolver("read", () => ({ renderCall: child }));
 		const owner = createToolDecorationOwner({ style: "compact-box" });
-		const call = owner.decorateToolRendererSelection("tool-call-renderer", () => selected?.renderCall, {}, []) as (
-			...args: unknown[]
-		) => unknown;
+		const call = owner.decorateToolRendererSelection(
+			"tool-call-renderer",
+			() => selected?.renderCall,
+			{ contentBox: new Box(1, 1) },
+			[],
+		) as (...args: unknown[]) => unknown;
 		call({}, theme, ctx); // bridge is authoritative even before compact is ready
 		const exported = { ...context(), invalidate: vi.fn() };
 		selected?.renderCall?.({}, theme, exported);

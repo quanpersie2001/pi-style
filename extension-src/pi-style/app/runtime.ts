@@ -292,11 +292,19 @@ export function createPiStyleRuntime(
 	installStatus();
 	installEditorFeature();
 	installStartupFeature();
+	const unsubscribeGit = git.subscribe((cwd, value) => {
+		if (
+			disposed ||
+			currentSnapshot.generation !== generation ||
+			currentSnapshot.cwd !== cwd ||
+			!currentConfig.enabled ||
+			!currentConfig.statusLine.enabled
+		)
+			return;
+		if (updateSnapshot(withSnapshotPatch({ git: value }))) requestRender();
+	});
 	if (host.cwd && currentConfig.enabled && currentConfig.statusLine.enabled) {
-		void git.get(host.cwd).then((value) => {
-			if (disposed) return;
-			if (updateSnapshot(withSnapshotPatch({ git: value }))) requestRender();
-		});
+		void git.get(host.cwd);
 	}
 	if (initialContext) contextProvider.set("active", initialContext);
 	return {
@@ -385,10 +393,7 @@ export function createPiStyleRuntime(
 			pendingGitRefresh = setTimeout(() => {
 				pendingGitRefresh = undefined;
 				if (disposed) return;
-				void git.get(cwd).then((value) => {
-					if (disposed) return;
-					if (updateSnapshot(withSnapshotPatch({ git: value }))) requestRender();
-				});
+				void git.get(cwd);
 			}, GIT_INVALIDATE_DEBOUNCE_MS);
 			pendingGitRefresh.unref?.();
 		},
@@ -410,6 +415,7 @@ export function createPiStyleRuntime(
 			disposeStatus();
 			disposeEditor();
 			disposeStartup();
+			unsubscribeGit();
 			git.dispose();
 			contextProvider.clear();
 			usageProvider.reset();

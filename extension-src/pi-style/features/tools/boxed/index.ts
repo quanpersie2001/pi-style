@@ -16,8 +16,9 @@ import { grepTool } from "./grep.js";
 import { lsTool } from "./ls.js";
 import { getQuickEditToolConfig, quickEditTool } from "./quick-edit.js";
 import { readTool } from "./read.js";
-import { getStateElapsedMs, getToolsRenderConfig, recordExecutionEnded, stopElapsedTicker } from "./session-config.js";
+import { getToolsRenderConfig, recordExecutionEnded, stopElapsedTicker } from "./session-config.js";
 import type { BoxedToolContext, BoxedToolDefinition } from "./shared.js";
+import { stateElapsedMs } from "./shared.js";
 import { agentTool, getAgentResultTool, sendMessageTool, steerTool, TEAM_TOOL_NAMES, teamTaskTools } from "./teams.js";
 import {
 	effectiveTurnExpansion,
@@ -165,13 +166,14 @@ export function renderBoxedToolResult(
 	theme: BoxTheme,
 	context: BoxedToolContext,
 ): Component {
+	context = { ...context, isPartial: options.isPartial };
 	noteTurnMemberRender(context.toolCallId, context.invalidate);
 	// The collapse gate must not skip terminal lifecycle cleanup. Otherwise a
 	// hidden tool's ticker keeps running and its elapsed grows while idle.
 	if (!options.isPartial) {
 		recordExecutionEnded(context.state);
 		stopElapsedTicker(context.state);
-		noteTurnMemberElapsed(context.toolCallId, getStateElapsedMs(context.state));
+		noteTurnMemberElapsed(context.toolCallId, stateElapsedMs(context));
 	}
 	const expanded = effectiveTurnExpansion(context.toolCallId, options.expanded);
 	const detailExpanded = expanded && !getTurnEntry(context.toolCallId)?.turn.forcedOpen;

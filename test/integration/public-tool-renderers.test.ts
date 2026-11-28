@@ -2,6 +2,7 @@
 import type { ToolRendererResolver, ToolRenderers } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakePiHost } from "../helpers/fake-pi-host.js";
+import { piRuntimeRoot as root } from "../helpers/pi-runtime.js";
 
 let resetBatchRegistry: typeof import("../../extension-src/pi-style/features/tools/boxed/batch.js")["resetBatchRegistry"];
 let turns: typeof import("../../extension-src/pi-style/features/tools/boxed/turn-summary.js");
@@ -11,7 +12,6 @@ let publicToolRendererBridge: typeof import("../../extension-src/pi-style/featur
 
 import { stripAnsi } from "../../extension-src/pi-style/shared/ansi.js";
 
-const root = new URL("../../node_modules/@earendil-works/pi-coding-agent/", import.meta.url);
 const loader = await import(new URL("dist/core/extensions/loader.js", root).href);
 const visible = (tools: Array<{ render(w: number): string[] }>) =>
 	tools

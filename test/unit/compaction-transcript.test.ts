@@ -201,3 +201,53 @@ describe("decorateCompactionTranscript — async handler timing", () => {
 		expect(mode.addedMessages).toHaveLength(0);
 	});
 });
+
+describe("native artifact compaction contract", () => {
+	it.each(["index.js", "bundle/index.js"])("preserves transcript and native side effects in %s", async (artifact) => {
+		const { piRuntimeRoot } = await import("../helpers/pi-runtime.js");
+		const host = await import(new URL(`dist/${artifact}`, piRuntimeRoot).href);
+		const mode = {
+			...fakeMode(),
+			ui: { requestRender: vi.fn(), terminal: { setProgress: vi.fn() } },
+			isInitialized: true,
+			programStatus: { handleEvent: vi.fn() },
+			programResume: { reportIfNone: vi.fn() },
+			settingsManager: { getShowTerminalProgress: () => true },
+			sessionManager: { buildContextEntries: () => [{ type: "compaction" }, { type: "message" }] },
+			defaultEditor: { onEscape: undefined as (() => void) | undefined },
+			autoCompactionEscapeHandler: vi.fn(),
+			clearStatusIndicator: vi.fn(),
+			renderSessionEntries: vi.fn(),
+			flushCompactionQueue: vi.fn(),
+			flushPendingBashComponents: vi.fn(),
+			checkShutdownRequested: vi.fn(),
+		};
+		const chat = mode.chatContainer;
+		const sentinel = new Text("old transcript");
+		chat.addChild(sentinel);
+		const previousEscape = mode.autoCompactionEscapeHandler;
+		await decorateCompactionTranscript(host.InteractiveMode.prototype.handleEvent, mode, [compactionEvent()]);
+		expect(mode.chatContainer).toBe(chat);
+		expect(chat.children).toEqual([sentinel]);
+		expect(mode.programStatus.handleEvent).toHaveBeenCalledTimes(1);
+		expect(mode.programResume.reportIfNone).not.toHaveBeenCalled();
+		expect(mode.ui.terminal.setProgress).toHaveBeenCalledExactlyOnceWith(false);
+		expect(mode.defaultEditor.onEscape).toBe(previousEscape);
+		expect(mode.renderSessionEntries).toHaveBeenCalledExactlyOnceWith([{ type: "message" }]);
+		expect(mode.flushCompactionQueue).toHaveBeenCalledTimes(1);
+		expect(mode.addedMessages.filter((m) => (m as { role?: string }).role === "compactionSummary")).toHaveLength(2);
+		// A broken context must reject natively, restoring the real transcript and
+		// never appending a success summary on the error path.
+		mode.addedMessages.length = 0;
+		mode.sessionManager.buildContextEntries = () => [];
+		await expect(
+			decorateCompactionTranscript(host.InteractiveMode.prototype.handleEvent, mode, [compactionEvent()]),
+		).rejects.toThrow("Completed compaction is missing");
+		expect(mode.chatContainer).toBe(chat);
+		expect(mode.addedMessages).toHaveLength(0);
+		await decorateCompactionTranscript(host.InteractiveMode.prototype.handleEvent, mode, [{ type: "agent_settled" }]);
+		expect(mode.flushPendingBashComponents).toHaveBeenCalledTimes(1);
+		const { piRuntimeVersion } = await import("../helpers/pi-runtime.js");
+		if (piRuntimeVersion === "1.7.0") expect(mode.programResume.reportIfNone).toHaveBeenCalledTimes(1);
+	});
+});

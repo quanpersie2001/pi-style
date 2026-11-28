@@ -1,5 +1,6 @@
 // Shared context/view types + common helpers for the boxed tool renderers.
 
+import type { KeybindingHints } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
 import { stripAnsi } from "../../../shared/ansi.js";
 import type { BoxTheme } from "../../../shared/box.js";
@@ -15,7 +16,8 @@ import {
 	shortenPath,
 	themeCacheKey,
 } from "../../../shared/box.js";
-import { safeVisibleWidth } from "../../../shared/render-budget.js";
+import { getElapsedMs } from "../../../shared/elapsed.js";
+import { safeTruncateToWidth, safeVisibleWidth } from "../../../shared/render-budget.js";
 import { compactToolPath } from "./path.js";
 import {
 	getStateElapsedMs,
@@ -29,7 +31,9 @@ import {
 } from "./session-config.js";
 
 /** Renderer context delivered by Pi's ToolExecutionComponent (getRenderContext). */
-export interface BoxedToolContext {
+export interface BoxedToolContext extends Partial<KeybindingHints> {
+	readonly durationMs?: number | undefined;
+	readonly outputPad?: number;
 	readonly args: Record<string, unknown>;
 	readonly toolCallId: string;
 	readonly invalidate: () => void;
@@ -42,6 +46,33 @@ export interface BoxedToolContext {
 	readonly showImages: boolean;
 	readonly isError: boolean;
 	readonly lastComponent?: unknown;
+}
+
+/** Host-local helpers see remapped keys; absence alone selects the legacy fallback. */
+export function toolExpandHint(context: Partial<KeybindingHints>, description = "for more"): string {
+	if (typeof context.keyHint === "function") return context.keyHint("app.tools.expand", description);
+	if (typeof context.keyText === "function") {
+		const key = context.keyText("app.tools.expand");
+		return key ? `${key}${description ? ` ${description}` : ""}` : "";
+	}
+	return `Ctrl+O${description ? ` ${description}` : ""}`;
+}
+
+/** Self-shell renderers alone own outputPad; the native default shell already applies it. */
+export function withToolOutputPad(component: Component, context: { outputPad?: number }): Component {
+	const raw = context.outputPad;
+	if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) return component;
+	return {
+		invalidate: () => component.invalidate(),
+		render(width) {
+			if (width <= 0) return [];
+			const pad = Math.min(Math.floor(raw), Math.max(0, Math.floor((width - 1) / 2)));
+			const inner = width - 2 * pad;
+			return component
+				.render(inner)
+				.map((line) => `${" ".repeat(pad)}${safeTruncateToWidth(line, inner)}${" ".repeat(pad)}`);
+		},
+	};
 }
 
 /** Result view delivered to result renderers: { content, details }. */
@@ -149,8 +180,24 @@ export function noteBoxedResultPhase(context: BoxedToolContext, isPartial: boole
 	return firstResultPass;
 }
 
+function settledDurationMs(context: BoxedToolContext): number | undefined {
+	const duration = context.durationMs;
+	return !context.isPartial && typeof duration === "number" && Number.isFinite(duration) && duration >= 0
+		? duration
+		: undefined;
+}
+
 export function stateElapsedMs(context: BoxedToolContext): number | undefined {
-	return getStateElapsedMs(context.state);
+	return settledDurationMs(context) ?? getStateElapsedMs(context.state);
+}
+
+/** Persisted timings outrank the render clock; live output uses only the local clock. */
+export function resultElapsedMs(result: BoxedToolResult, context: BoxedToolContext): number | undefined {
+	return (
+		settledDurationMs(context) ??
+		(context.isPartial ? undefined : getElapsedMs(result)) ??
+		getStateElapsedMs(context.state)
+	);
 }
 
 /** State slot a diff result renderer publishes its stats into so the call

@@ -300,6 +300,10 @@ export function installStatusLine(options: StatusLineInstallOptions): StatusLine
 				tui.requestRender?.();
 			},
 			dispose() {
+				// Pi disposes the outgoing component before mounting its replacement.
+				// Losing the surface also revokes our right to restore the native footer.
+				footerOwner = false;
+				if (owners.get(FOOTER_OWNER_KEY)?.token === token) owners.delete(FOOTER_OWNER_KEY);
 				releaseFooterData();
 			},
 		};

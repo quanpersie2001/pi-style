@@ -14,8 +14,15 @@ import {
 	renderBoxedToolResult,
 	selectRenderLines,
 } from "../../../shared/box.js";
-import { getStateElapsedMs, getToolsRenderConfig, isResultSeen } from "./session-config.js";
-import { type BoxedToolContext, noteBoxedCallState, noteBoxedResultPhase, noteExecutionStart } from "./shared.js";
+import { getToolsRenderConfig, isResultSeen } from "./session-config.js";
+import {
+	type BoxedToolContext,
+	noteBoxedCallState,
+	noteBoxedResultPhase,
+	noteExecutionStart,
+	stateElapsedMs,
+	toolExpandHint,
+} from "./shared.js";
 
 const MAX_FALLBACK_PREVIEW_LINES = 10;
 
@@ -48,7 +55,7 @@ export function renderFallbackResult(
 	const expanded = Boolean(options.expanded);
 	const maxLines = expanded ? getToolsRenderConfig().maxExpandedLines : MAX_FALLBACK_PREVIEW_LINES;
 	const output = getTextOutput(result);
-	const elapsedMs = getStateElapsedMs(context.state);
+	const elapsedMs = stateElapsedMs(context);
 	const { lines, omitted } = selectRenderLines(output, maxLines);
 
 	if (options.isPartial) {
@@ -85,7 +92,7 @@ export function renderFallbackResult(
 		{
 			footerLines: [formatBoxedFooterWithElapsed(theme, elapsedMs, output)],
 			renderLineBudget: maxLines,
-			...(expanded || omitted <= 0 ? {} : { expandHint: "Ctrl+O for more" }),
+			...(expanded || omitted <= 0 ? {} : { expandHint: toolExpandHint(context) }),
 			isError,
 			isPartial: Boolean(options.isPartial),
 		},

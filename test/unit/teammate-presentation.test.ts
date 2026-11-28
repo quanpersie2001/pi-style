@@ -1,5 +1,5 @@
 import type { ExtensionAPI, MessageRenderer } from "@earendil-works/pi-coding-agent";
-import { resetCapabilitiesCache, setCapabilities } from "@earendil-works/pi-tui";
+import { Box, resetCapabilitiesCache, setCapabilities } from "@earendil-works/pi-tui";
 import { afterEach, describe, expect, it } from "vitest";
 import { registerTeammateMessageRenderers } from "../../extension-src/pi-style/features/messages/teammates.js";
 import { closeActiveBatch, resetBatchRegistry } from "../../extension-src/pi-style/features/tools/boxed/batch.js";
@@ -41,6 +41,7 @@ function context(id: string, args: Record<string, unknown>): BoxedToolContext {
 		expanded: false,
 		showImages: true,
 		isError: false,
+		lastComponent: undefined,
 	};
 }
 function call(name: string, id: string, args: Record<string, unknown>, palette = theme) {
@@ -678,7 +679,7 @@ describe("pi-teams tool presentation", () => {
 		finishAgentRun();
 		const native = () => undefined;
 		const owner = createToolDecorationOwner({ style: "compact-box" });
-		const readHost = { toolName: "read", setExpanded() {} };
+		const readHost = { toolName: "read", contentBox: new Box(1, 1), setExpanded() {} };
 		const readRenderer = owner.decorateToolRendererSelection("tool-call-renderer", native, readHost, []) as (
 			args: Record<string, unknown>,
 			theme: typeof theme,
@@ -689,7 +690,7 @@ describe("pi-teams tool presentation", () => {
 			expanded: true,
 		});
 		expect(plain(readCall.render(100)).join(" ")).toContain("Read");
-		const bashHost = { toolName: "bash", setExpanded() {} };
+		const bashHost = { toolName: "bash", contentBox: new Box(1, 1), setExpanded() {} };
 		const bashRenderer = owner.decorateToolRendererSelection("tool-call-renderer", native, bashHost, []) as (
 			args: Record<string, unknown>,
 			theme: typeof theme,
@@ -720,12 +721,14 @@ describe("pi-teams tool presentation", () => {
 		let bashExpanded = false;
 		const toggleOwner = createToolDecorationOwner({ style: "compact-box" });
 		const receiptHost = {
+			contentBox: new Box(1, 1),
 			toolName: "tasks_get",
 			setExpanded(open: boolean) {
 				receiptExpanded = open;
 			},
 		};
 		const toggleBashHost = {
+			contentBox: new Box(1, 1),
 			toolName: "bash",
 			setExpanded(open: boolean) {
 				bashExpanded = open;

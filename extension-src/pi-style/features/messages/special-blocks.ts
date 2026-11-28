@@ -245,7 +245,7 @@ function patchSkill(instance: MessageBlockInstance, _original: () => void, theme
  * neither prompt text nor the session message sent to the model is rewritten. */
 export function decorateSkillInvocation(original: unknown, instance: object, args: unknown[]): unknown {
 	const target = instance as { chatContainer?: { children: Component[] } };
-	const chat = target.chatContainer;
+	const chat = Array.isArray(target.chatContainer?.children) ? target.chatContainer : undefined;
 	const start = chat?.children.length ?? 0;
 	const result = Reflect.apply(original as (...args: unknown[]) => unknown, instance, args);
 	if (!cachedTheme || !chat || (args[0] as { role?: unknown } | undefined)?.role !== "user") return result;

@@ -11,7 +11,7 @@ import {
 	renderBoxedToolCall,
 	renderBoxedToolResult,
 } from "../../../shared/box.js";
-import { formatElapsedMs, getElapsedMs } from "../../../shared/elapsed.js";
+import { formatElapsedMs } from "../../../shared/elapsed.js";
 import { safeVisibleWidth } from "../../../shared/render-budget.js";
 import {
 	AdaptiveDiffComponent,
@@ -34,8 +34,10 @@ import {
 	noteBoxedResultPhase,
 	noteDiffHeaderStats,
 	noteExecutionStart,
+	resultElapsedMs,
 	resultFooterLines,
 	stateElapsedMs,
+	toolExpandHint,
 } from "./shared.js";
 
 const MAX_HIGHLIGHT_DIFF_CHARS = 12000;
@@ -58,7 +60,7 @@ function editDiffFooter(
 	result: { content?: readonly unknown[]; details?: unknown },
 	context: BoxedToolContext,
 ): string {
-	const elapsedMs = getElapsedMs(result) ?? stateElapsedMs(context);
+	const elapsedMs = resultElapsedMs(result, context);
 	return elapsedMs === undefined ? "" : theme.fg("text", formatElapsedMs(elapsedMs));
 }
 
@@ -140,6 +142,8 @@ export const editTool: BoxedToolDefinition = {
 				"edit-diff-result",
 				theme,
 				context.state,
+				toolExpandHint(context, "more"),
+				toolExpandHint(context, "to show full diff"),
 				Boolean(expanded),
 				diff,
 				sourcePath ?? "",
@@ -156,8 +160,10 @@ export const editTool: BoxedToolDefinition = {
 
 				// Render adaptive diff (unified/split per width) with syntax colors for small outputs.
 				const maxRows = expanded ? 160 : 36;
-				const diffView = new AdaptiveDiffComponent(theme, rows, maxRows, shouldHighlight ? language : undefined);
-				const expandHint = !expanded && diffView.hasCollapsed() ? "Ctrl+O more" : undefined;
+				const diffView = new AdaptiveDiffComponent(theme, rows, maxRows, shouldHighlight ? language : undefined, {
+					expandHint: toolExpandHint(context, "to show full diff"),
+				});
+				const expandHint = !expanded && diffView.hasCollapsed() ? toolExpandHint(context, "more") : undefined;
 
 				return renderBoxedToolResult(
 					theme,

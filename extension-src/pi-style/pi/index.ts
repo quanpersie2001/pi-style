@@ -39,24 +39,6 @@ function usagePatch(ctx: ExtensionContext): StatusSnapshot {
 }
 
 /**
- * Add Pi's read-only tools (grep/find/ls) to the active tool set if they are
- * registered. Preserves any other active tools (e.g. extension tools).
- * Only calls setActiveTools when something actually changed.
- */
-function activateReadOnlyTools(pi: ExtensionAPI): void {
-	const available = new Set(pi.getAllTools().map((tool) => tool.name));
-	const active = new Set(pi.getActiveTools());
-	let changed = false;
-	for (const name of ["grep", "find", "ls"] as const) {
-		if (available.has(name) && !active.has(name)) {
-			active.add(name);
-			changed = true;
-		}
-	}
-	if (changed) pi.setActiveTools([...active]);
-}
-
-/**
  * Structural view of `before_agent_start` across supported runtimes: pre-1.2
  * hosts emit the flat user shape with no `messageType` (the prompt's `images`
  * ride along); 1.2+ splits the event into `messageType: "user"` (same shape,
@@ -92,9 +74,13 @@ export default function piStyleExtension(pi: ExtensionAPI): void {
 		["pi-style-message-assistant", "Enable pi-style assistant message prefix"],
 		["pi-style-message-special-blocks", "Enable pi-style boxed compaction/skill/branch/custom message blocks"],
 		["pi-style-tools", "Enable pi-style tool renderer decoration"],
-		["pi-style-readonly-tools", "Enable grep/find/ls read-only tools in the active tool set"],
 	] as const)
 		pi.registerFlag(name, { type: "boolean", description, default: true });
+	pi.registerFlag("pi-style-readonly-tools", {
+		type: "boolean",
+		description: "Opt in to adding grep/find/ls to the active tool set",
+		default: false,
+	});
 	// ASCII markers stay opt-in; unicode markers are the default.
 	pi.registerFlag("pi-style-ascii", { type: "boolean", description: "Use ASCII pi-style markers" });
 	pi.registerFlag("color", { type: "string", description: "Initial editor border color (#RGB or #RRGGBB)" });
@@ -132,13 +118,6 @@ export default function piStyleExtension(pi: ExtensionAPI): void {
 	pi.on("session_start", async (event, ctx) => {
 		clearPendingImagePreview();
 		resetUsageFromSessionCache(ctx.sessionManager);
-		// Pi only activates read/bash/edit/write by default; grep/find/ls are
-		// registered but inactive (kept out of the model's tool list to keep the
-		// core small). Activate them so the TUI shows them and the model can call
-		// them directly, mirroring Claude Code's glob/grep/read tool set.
-		if (pi.getFlag("pi-style-readonly-tools") === true && process.env.PI_TEAMS_CHILD !== "1") {
-			activateReadOnlyTools(pi);
-		}
 		await coordinator.start(event, ctx);
 		const rawColor = pi.getFlag("color");
 		const cliColor = typeof rawColor === "string" ? parseEditorColor(rawColor) : undefined;

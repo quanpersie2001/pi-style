@@ -65,6 +65,7 @@ export interface GitProviderClock {
 
 export class CachedGitProvider implements GitProvider {
 	private readonly cache = new Map<string, GitEntry>();
+	private readonly listeners = new Set<(cwd: string, value: GitSnapshot) => void>();
 	private disposed = false;
 	private refreshCount = 0;
 	constructor(
@@ -105,6 +106,10 @@ export class CachedGitProvider implements GitProvider {
 		this.cache.set(cwd, entry);
 		return stale ? entry.value : entry.promise;
 	}
+	subscribe(listener: (cwd: string, value: GitSnapshot) => void): () => void {
+		if (!this.disposed) this.listeners.add(listener);
+		return () => this.listeners.delete(listener);
+	}
 	invalidate(cwd?: string): void {
 		const keys = cwd === undefined ? [...this.cache.keys()] : [cwd];
 		for (const key of keys) {
@@ -119,6 +124,7 @@ export class CachedGitProvider implements GitProvider {
 	dispose(): void {
 		if (this.disposed) return;
 		this.disposed = true;
+		this.listeners.clear();
 		for (const entry of this.cache.values()) entry.controller?.abort();
 		this.cache.clear();
 	}
@@ -139,6 +145,8 @@ export class CachedGitProvider implements GitProvider {
 					: unavailableGit(result.stderr.trim() || "git status failed");
 			} else value = parseGitStatus(result.stdout);
 		} catch (error) {
+			// Even a synchronously throwing runner must let get() register the flight first.
+			await Promise.resolve();
 			value = stale ? { ...stale, refreshing: false, error: String(error) } : unavailableGit(String(error));
 		}
 		if (this.disposed || this.cache.get(cwd) !== entry) return value;
@@ -150,14 +158,18 @@ export class CachedGitProvider implements GitProvider {
 		if (invalidated) {
 			entry.needsRefresh = false;
 			entry.expiresAt = 0;
+			entry.retryAt = 0;
 			void this.get(cwd);
 			return value;
 		}
 		entry.retryAt = value.error ? this.clock.now() + Math.min(this.maxBackoffMs, Math.max(this.ttlMs, 100)) : 0;
 		entry.expiresAt = this.clock.now() + this.ttlMs;
-		if (entry.needsRefresh) {
-			entry.needsRefresh = false;
-			void this.get(cwd);
+		for (const listener of this.listeners) {
+			try {
+				listener(cwd, value);
+			} catch {
+				// A consumer must not turn a successful cache refresh into a rejection.
+			}
 		}
 		return value;
 	}

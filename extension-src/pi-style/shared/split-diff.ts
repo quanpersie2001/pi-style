@@ -528,8 +528,8 @@ function formatGapLabel(hidden: number): string {
 	return `⋯ ${hidden} unchanged ${hidden === 1 ? "line" : "lines"} hidden`;
 }
 
-function formatOmittedLabel(count: number): string {
-	return `⋯ ${count} ${count === 1 ? "line" : "lines"} omitted · Ctrl+O to show full diff`;
+function formatOmittedLabel(count: number, expandHint: string): string {
+	return `⋯ ${count} ${count === 1 ? "line" : "lines"} omitted${expandHint ? ` · ${expandHint}` : ""}`;
 }
 
 // ── DiffRenderContext ──────────────────────────────────────────────
@@ -547,6 +547,7 @@ class DiffRenderContext {
 		private readonly theme: SplitDiffTheme,
 		rows: SplitDiffRow[],
 		private readonly language?: string,
+		readonly expandHint = "Ctrl+O to show full diff",
 	) {
 		let maxDigits = 3;
 		for (const row of rows) {
@@ -608,7 +609,10 @@ class UnifiedDiffRenderer {
 	}
 
 	private omittedLine(entry: { count: number }, width: number): string {
-		return padRenderedLineWidth(this.ctx.fg("muted", formatOmittedLabel(entry.count)), width);
+		return padRenderedLineWidth(
+			safeTruncateToWidth(this.ctx.fg("muted", formatOmittedLabel(entry.count, this.ctx.expandHint)), width),
+			width,
+		);
 	}
 
 	render(width: number): string[] {
@@ -864,7 +868,10 @@ class SplitDiffRenderer {
 	}
 
 	private omittedLine(entry: { count: number }, width: number): string {
-		return padRenderedLineWidth(this.ctx.fg("muted", formatOmittedLabel(entry.count)), width);
+		return padRenderedLineWidth(
+			safeTruncateToWidth(this.ctx.fg("muted", formatOmittedLabel(entry.count, this.ctx.expandHint)), width),
+			width,
+		);
 	}
 
 	render(width: number): string[] {
@@ -944,6 +951,11 @@ class SplitDiffRenderer {
 
 // ── AdaptiveDiffComponent ──────────────────────────────────────────
 
+export interface AdaptiveDiffOptions {
+	/** Host-formatted expansion hint; empty suppresses it. Absent keeps the legacy default. */
+	expandHint?: string;
+}
+
 /**
  * Boxed diff component that picks unified vs split layout per render width
  * (see `pickDiffMode`) and collapses long unchanged context instead of
@@ -963,8 +975,9 @@ export class AdaptiveDiffComponent implements Component {
 		private readonly rows: SplitDiffRow[],
 		maxRows: number,
 		language?: string,
+		options: AdaptiveDiffOptions = {},
 	) {
-		this.ctx = new DiffRenderContext(theme, rows, language);
+		this.ctx = new DiffRenderContext(theme, rows, language, options.expandHint);
 		this.stats = { additions: 0, removals: 0 };
 		for (const row of rows) {
 			if (row.kind === "added" || row.kind === "changed") this.stats.additions++;

@@ -1,3 +1,4 @@
+import { toolExpandHint } from "./shared.js";
 // Boxed write tool renderer
 // (renderCall/renderResult only).
 //
@@ -34,7 +35,6 @@ import {
 } from "./shared.js";
 
 /** Right-side bottom-border hint shown when the compact preview is truncated. */
-const WRITE_EXPAND_HINT = "Ctrl+O for more";
 
 /** Partial-pass result: the compact call keeps its `◌ Running` card. */
 const EMPTY_WRITE_RESULT: Component = Object.freeze({
@@ -74,6 +74,7 @@ function renderWritePreviewBox(
 	content: string,
 	options: {
 		state?: Record<string, unknown>;
+		expandHint: string;
 		isError: boolean;
 		isPending: boolean;
 		running?: boolean;
@@ -100,7 +101,7 @@ function renderWritePreviewBox(
 			const note = options.expanded ? `… ${omitted} more lines omitted by render budget` : `… ${omitted} more lines`;
 			return [...shown, theme.fg("muted", note)];
 		},
-		...(options.expanded || options.isPending || !truncated ? {} : { bottomRightLabel: WRITE_EXPAND_HINT }),
+		...(options.expanded || options.isPending || !truncated ? {} : { bottomRightLabel: options.expandHint }),
 	});
 }
 
@@ -120,6 +121,7 @@ export const writeTool: BoxedToolDefinition = {
 		}
 		return renderWritePreviewBox(theme, detail, String(args?.content ?? ""), {
 			state: context.state,
+			expandHint: toolExpandHint(context),
 			isError: Boolean(context.isError),
 			isPending: Boolean(context.isPartial),
 			running: Boolean(context.executionStarted),

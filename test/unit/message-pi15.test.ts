@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { getMarkdownTheme, initTheme } from "@earendil-works/pi-coding-agent";
 import { Markdown, MouseRegion, Spacer } from "@earendil-works/pi-tui";
@@ -9,6 +8,7 @@ import {
 	setThoughtLabelTheme,
 } from "../../extension-src/pi-style/features/messages/index.js";
 import {
+	decorateSkillInvocation,
 	renderSpecialMessageBlock,
 	setSpecialBlockTheme,
 } from "../../extension-src/pi-style/features/messages/special-blocks.js";
@@ -19,6 +19,7 @@ import {
 	SUPPORTED_PI_VERSIONS,
 	targetSpecs,
 } from "../../extension-src/pi-style/pi/compatibility-probe.js";
+import { piRuntimeRoot, piRuntimeVersion } from "../helpers/pi-runtime.js";
 
 const snapshot = { assistantPrefix: "│ ", assistantEnabled: true, collapseHiddenThinking: true, thoughtSummary: true };
 const theme = { fg: (_color: string, text: string) => text };
@@ -87,10 +88,8 @@ it("forwards the native renderer options verbatim, including injected helpers", 
 	expect(output).toContain("host-hint");
 });
 
-const runtime =
-	process.env.PI_STYLE_TEST_RUNTIME_ROOT ??
-	fileURLToPath(new URL("../../node_modules/@earendil-works/pi-coding-agent", import.meta.url));
-const runtimeVersion = JSON.parse(readFileSync(`${runtime}/package.json`, "utf8")).version as string;
+const runtime = fileURLToPath(piRuntimeRoot).replace(/\/$/, "");
+const runtimeVersion = piRuntimeVersion;
 describe("installed Pi 1.5 artifact certification", () => {
 	it.each(["index.js", "bundle/index.js"])(
 		"decorates native omitted runs and preserves Markdown reuse in %s",
@@ -109,6 +108,9 @@ describe("installed Pi 1.5 artifact certification", () => {
 				],
 				stopReason: "stop",
 			};
+			expect(component.thinkingVisibilityOverrides).toBeInstanceOf(Map);
+			expect(Array.isArray(component.markdownSlots)).toBe(true);
+			expect(Array.isArray(component.contentContainer.children)).toBe(true);
 			component.thinkingVisibilityOverrides.set(0, false);
 			decorateMessageUpdate(native, component, [message, false], snapshot);
 			const markdown = component.markdownSlots.map((slot: { markdown: object }) => slot.markdown);
@@ -314,4 +316,58 @@ describe("installed Pi 1.5 artifact certification", () => {
 		}
 		expect(SUPPORTED_PI_VERSIONS).toContain(runtimeVersion);
 	});
+});
+
+// These are structural contracts, not source-text checks: the decorator relies
+// on native private fields and the exact skill/spacer/prompt routing order.
+describe("native message layout contracts", () => {
+	it.each(["index.js", "bundle/index.js"])("preserves inline skill routing and metadata in %s", async (artifact) => {
+		const host = await import(new URL(`dist/${artifact}`, piRuntimeRoot).href);
+		host.initTheme("dark", false);
+		setSpecialBlockTheme(theme);
+		const mode = Object.create(host.InteractiveMode.prototype);
+		const { Container } = await import("@earendil-works/pi-tui");
+		mode.chatContainer = new Container();
+		mode.outputPad = 1;
+		mode.toolOutputExpanded = true;
+		mode.getMarkdownThemeWithSettings = () => host.getMarkdownTheme();
+		const contexts: unknown[] = [];
+		mode.getMarkdownTransformers = () => [
+			(text: string, context: unknown) => {
+				contexts.push(context);
+				return text;
+			},
+		];
+		mode.getUserMessageText = (message: { content: string }) => message.content;
+		const message = {
+			role: "user",
+			content: '<skill name="fixture" location="/fake">\ninstructions\n</skill>\n\nPrompt body',
+		};
+		const options = { messageId: "skill-id", timestamp: "2026-11-28T00:00:00Z" };
+		const native = host.InteractiveMode.prototype.addMessageToChat;
+		native.call(mode, message, options);
+		const [skill, spacer, user] = mode.chatContainer.children;
+		expect(skill.skillBlock).toMatchObject({ name: "fixture", userMessage: "Prompt body" });
+		expect(skill.expanded).toBe(true);
+		expect(spacer.render(60)).toHaveLength(1);
+		expect(user.text).toBe("Prompt body");
+		expect(user.rebuild).toBeTypeOf("function");
+		mode.chatContainer.clear();
+		decorateSkillInvocation(native, mode, [message, options]);
+		expect(mode.chatContainer.children).toHaveLength(1);
+		const combined = mode.chatContainer.children[0];
+		expect(combined.render(60).join("\n")).toContain("[fixture]");
+		expect(combined.render(60).join("\n")).toContain("instructions");
+		combined.setExpanded(false);
+		expect(combined.render(60).join("\n")).not.toContain("instructions");
+		expect(message.content).toContain("<skill");
+		expect(contexts).toContainEqual(expect.objectContaining(options));
+	});
+});
+
+it("leaves native skill routing alone when the private chat children layout is missing", () => {
+	setSpecialBlockTheme(theme);
+	const native = vi.fn(() => "native-result");
+	expect(decorateSkillInvocation(native, { chatContainer: {} }, [{ role: "user" }])).toBe("native-result");
+	expect(native).toHaveBeenCalledTimes(1);
 });

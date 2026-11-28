@@ -10,7 +10,7 @@ The startup surface introduces the pi-style visual identity and summarizes the a
 
 ### `compact` (default)
 
-Rendered through Pi's public `setHeader` API above the chat and editor; when unavailable, the namespaced widget (`pi-style.startup`, `aboveEditor`) is used. An injected `getHeaderFactory` ownership adapter, when present, guards against overwriting a later header owner; without it the public header API is used directly.
+Rendered through Pi's public `setHeader` API above the chat and editor; when unavailable, the namespaced widget (`pi-style.startup`, `aboveEditor`) is used. Pi has no public ownership getter, so mounting intentionally replaces the existing header. Native component disposal revokes pi-style ownership when a later extension replaces it; subsequent cleanup preserves that later owner.
 
 The compact presentation is the tri-color logo block only:
 
@@ -38,7 +38,7 @@ Pi exposes `startup`, `reload`, `new`, `resume`, and `fork`. Compact is eligible
 
 ## Dismissal and lifecycle
 
-Overlay dismissal is idempotent and triggered by terminal input, `input`, `agent_start`, tool execution start, explicit handle dismissal, or runtime disposal. The runtime generation guard prevents stale updates from mutating a replacement session. Header/widget cleanup uses namespaced ownership and restores only when the installed header factory is still the current owner. Timeout state is cancellable through the cleanup path.
+Overlay dismissal is idempotent and triggered by terminal input, `input`, `agent_start`, tool execution start, explicit handle dismissal, or runtime disposal. The runtime generation guard prevents stale updates from mutating a replacement session. Header/widget cleanup uses namespaced ownership; native header component disposal revokes the right to restore it. Timeout state is cancellable through the cleanup path.
 
 ## Width behavior
 
@@ -56,7 +56,7 @@ Resolves semantic colors from the active Pi theme supplied by the public factory
 | Missing overlay API / overlay failure | Compact header/widget fallback. |
 | Headless `print`/`json`/RPC | No terminal startup installation; status/editor remain independent. |
 | Startup installation failure | Only the startup surface is disabled. |
-| Header owner conflict | `getHeaderFactory` adapter preserves the prior/later owner (widget fallback or refusal); without the adapter the header is claimed directly. |
+| Header owner conflict | Mounting claims the header through the public API; native component disposal preserves later owners during cleanup. Pre-existing headers cannot be inspected or restored through a public getter. |
 
 ## Requirements
 

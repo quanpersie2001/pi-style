@@ -12,6 +12,9 @@ jobs:
     strategy:
       matrix:
         node-version: [22]
+        pi-version: [1.6.0, 1.7.0]
+    env:
+      PI_STYLE_TEST_RUNTIME_ROOT: ${{ github.workspace }}/node_modules/@earendil-works/pi-coding-agent
     steps:
       - uses: actions/checkout@v4
 
@@ -20,7 +23,15 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
 
-      - run: npm install
+      - run: npm ci
+
+      - name: Select Pi runtime
+        run: >-
+          npm install --no-save --package-lock=false
+          @earendil-works/pi-agent-core@${{ matrix.pi-version }}
+          @earendil-works/pi-ai@${{ matrix.pi-version }}
+          @earendil-works/pi-coding-agent@${{ matrix.pi-version }}
+          @earendil-works/pi-tui@${{ matrix.pi-version }}
 
       - name: Typecheck
         run: npm run typecheck

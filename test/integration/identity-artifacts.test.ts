@@ -12,6 +12,7 @@ import {
 } from "../../extension-src/pi-style/pi/compatibility-probe.js";
 import { stripAnsi } from "../../extension-src/pi-style/shared/ansi.js";
 import { createFakeTheme } from "../helpers/fake-theme.js";
+import { piRuntimeRoot } from "../helpers/pi-runtime.js";
 
 function fingerprintOf(value: unknown): string | undefined {
 	if (typeof value !== "function") return undefined;
@@ -112,6 +113,7 @@ async function discoverPiInstalls(): Promise<PiInstallCandidate[]> {
 		seen.add(real);
 		candidates.push({ label, packageRoot: real.slice(0, -"/dist/bundle/index.js".length) });
 	};
+	consider(fileURLToPath(piRuntimeRoot), "selected test runtime");
 	consider(fileURLToPath(new URL("../../node_modules/@earendil-works/pi-coding-agent", import.meta.url)), "local");
 	try {
 		const globalRoot = execSync("npm root -g", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -205,7 +207,7 @@ describe("recorded identity registry vs real pi artifacts", () => {
 					const nativeAssistantLines = assistant.render(78);
 					const nativeSnapshot = [...nativeAssistantLines];
 					// 1.6 caches native output: decorators must accept shared, readonly lines.
-					if (version === "1.6.0") {
+					if (["1.6.0", "1.7.0"].includes(version)) {
 						expect(assistant.render(78)).toBe(nativeAssistantLines);
 						Object.freeze(nativeAssistantLines);
 					}
@@ -250,7 +252,7 @@ describe("recorded identity registry vs real pi artifacts", () => {
 					expect(customLines).toContain("mcp_tool");
 					expect(customLines).toContain("renderer:body");
 					expect(seenRendererOptions[0]).toMatchObject({ expanded: false, outputPad: 1 });
-					if (["1.5.0", "1.5.2", "1.6.0"].includes(version)) {
+					if (["1.5.0", "1.5.2", "1.6.0", "1.7.0"].includes(version)) {
 						expect(seenRendererOptions[0]).toMatchObject({
 							keyText: expect.any(Function),
 							keyHint: expect.any(Function),
@@ -267,6 +269,36 @@ describe("recorded identity registry vs real pi artifacts", () => {
 					for (let index = 0; index < targetSpecs.length; index++) {
 						const spec = targetSpecs[index];
 						expect(Object.getOwnPropertyDescriptor(spec.target, spec.method)).toEqual(before[index]);
+					}
+					// New recordings must not authorize a same-name/arity impostor.
+					for (const spec of targetSpecs.filter(
+						(candidate) =>
+							["native-bash-execution", "native-compaction-transcript", "native-skill-message"].includes(
+								candidate.subtype,
+							) && candidate.method !== "updateDisplay",
+					)) {
+						const slot = spec.kind === "add-method" ? "constructor" : spec.method;
+						const descriptor = Object.getOwnPropertyDescriptor(spec.target, slot);
+						if (!descriptor) throw new Error(`Missing native ${slot}`);
+						const impostor = (..._args: unknown[]) => "unrecorded native";
+						Object.defineProperties(impostor, {
+							name: { value: descriptor.value.name },
+							length: { value: descriptor.value.length },
+						});
+						Object.defineProperty(spec.target, slot, { ...descriptor, value: impostor });
+						try {
+							report = probePiCompatibility(version);
+							expect(report.unsupported).toHaveLength(1);
+							expect(
+								report.certification.find(
+									(surface) => surface.subtype === spec.subtype && surface.method === spec.method,
+								),
+							).toMatchObject({ status: "native-fallback", matchedIdentity: undefined });
+							expect(Object.getOwnPropertyDescriptor(spec.target, slot)?.value).toBe(impostor);
+						} finally {
+							if (report) disposePiCompatibilityProbe(report);
+							Object.defineProperty(spec.target, slot, descriptor);
+						}
 					}
 				} finally {
 					if (report) disposePiCompatibilityProbe(report);

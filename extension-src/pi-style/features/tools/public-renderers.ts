@@ -11,6 +11,7 @@ import {
 } from "../../shared/box.js";
 import { renderBoxedToolCall, renderBoxedToolResult } from "./boxed/index.js";
 import { getToolsRenderConfig } from "./boxed/session-config.js";
+import { toolExpandHint, withToolOutputPad } from "./boxed/shared.js";
 import { TEAM_TOOL_NAMES } from "./boxed/teams.js";
 
 // Bash stays entirely on the legacy route: its native streaming callbacks own
@@ -158,12 +159,15 @@ export function detachedToolRenderers(name: string): ToolRenderers | undefined {
 	const renderers: ToolRenderers = {
 		renderShell: "self",
 		renderCall(args, theme, ctx) {
-			return standaloneCall(theme, formatToolName(name), formatToolParamLines(args).map(detachedText), {
-				isError: ctx.isError,
-				isPartial: ctx.isPartial,
-				isPending: ctx.isPartial,
-				running: ctx.executionStarted,
-			});
+			return withToolOutputPad(
+				standaloneCall(theme, formatToolName(name), formatToolParamLines(args).map(detachedText), {
+					isError: ctx.isError,
+					isPartial: ctx.isPartial,
+					isPending: ctx.isPartial,
+					running: ctx.executionStarted,
+				}),
+				ctx,
+			);
 		},
 		renderResult(result, options, theme, ctx) {
 			const details = result.details as { diff?: unknown; truncation?: { truncated?: boolean } } | undefined;
@@ -180,20 +184,23 @@ export function detachedToolRenderers(name: string): ToolRenderers | undefined {
 				output,
 				options.expanded ? config.maxExpandedLines : config.maxCollapsedLines,
 			);
-			return standaloneResult(
-				theme,
-				() => [
-					...lines.map((line) => theme.fg(ctx.isError ? "error" : config.dimOutput ? "dim" : "toolOutput", line)),
-					...(details?.truncation?.truncated ? [theme.fg("muted", "[native tool output truncated]")] : []),
-					...(options.expanded && omitted > 0
-						? [theme.fg("muted", `… ${omitted} more lines omitted by render budget`)]
-						: []),
-				],
-				{
-					isError: ctx.isError,
-					isPartial: options.isPartial,
-					...(options.expanded || omitted <= 0 ? {} : { expandHint: "Ctrl+O for more" }),
-				},
+			return withToolOutputPad(
+				standaloneResult(
+					theme,
+					() => [
+						...lines.map((line) => theme.fg(ctx.isError ? "error" : config.dimOutput ? "dim" : "toolOutput", line)),
+						...(details?.truncation?.truncated ? [theme.fg("muted", "[native tool output truncated]")] : []),
+						...(options.expanded && omitted > 0
+							? [theme.fg("muted", `… ${omitted} more lines omitted by render budget`)]
+							: []),
+					],
+					{
+						isError: ctx.isError,
+						isPartial: options.isPartial,
+						...(options.expanded || omitted <= 0 ? {} : { expandHint: toolExpandHint(ctx) }),
+					},
+				),
+				ctx,
 			);
 		},
 	};

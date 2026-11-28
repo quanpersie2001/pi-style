@@ -38,6 +38,24 @@ import { buildOperationalState } from "./operational-state.js";
 import { collectToolDetails } from "./startup-resources.js";
 import { registerPublicToolRenderers } from "./tool-renderers.js";
 
+/**
+ * Add Pi's read-only tools (grep/find/ls) to the active tool set if they are
+ * registered. Preserves any other active tools (e.g. extension tools).
+ * Only calls setActiveTools when something actually changed.
+ */
+function activateReadOnlyTools(pi: ExtensionAPI): void {
+	const available = new Set(pi.getAllTools().map((tool) => tool.name));
+	const active = new Set(pi.getActiveTools());
+	let changed = false;
+	for (const name of ["grep", "find", "ls"] as const) {
+		if (available.has(name) && !active.has(name)) {
+			active.add(name);
+			changed = true;
+		}
+	}
+	if (changed) pi.setActiveTools([...active]);
+}
+
 export type CompatibilityTestHooks = {
 	dispose?: (report: CompatibilityProbeReport) => CompatibilityCleanupResult;
 	filePort?: ConfigFilePort;
@@ -180,7 +198,7 @@ export function createPiStyleSessionCoordinator(pi: ExtensionAPI, hooks: Compati
 		ctx: ExtensionContext,
 	) => {
 		const target = config.theme.autoApply;
-		if (ctx.mode !== "tui" || !target || target === "off") return;
+		if (!config.enabled || ctx.mode !== "tui" || !target || target === "off") return;
 		const ui = ctx.ui;
 		if (ui?.theme?.name === target) return;
 		// Resolve before switching (see failure-safe note above).
@@ -298,6 +316,11 @@ export function createPiStyleSessionCoordinator(pi: ExtensionAPI, hooks: Compati
 			applyMessagesConfig(app.config);
 			if (ctx.ui?.theme) setSpecialBlockTheme(ctx.ui.theme as never);
 			if (ctx.ui?.theme) setBashExecutionTheme(ctx.ui.theme as never);
+			// Presentation must not expand an explicit --tools restriction by default.
+			// Activation is a separate opt-in and never changes a parent's child allowlist.
+			if (app.config.enabled && pi.getFlag("pi-style-readonly-tools") === true && process.env.PI_TEAMS_CHILD !== "1") {
+				activateReadOnlyTools(pi);
+			}
 			const toolDetails = collectToolDetails(pi.getActiveTools?.(), pi.getAllTools?.());
 			app.sessionStart(
 				{

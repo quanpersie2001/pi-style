@@ -67,8 +67,6 @@ export interface StartupHost {
 	onTerminalInput?: (handler: (...args: readonly unknown[]) => unknown) => () => void;
 	readonly mode?: string;
 	readonly hasUI?: boolean;
-	/** Optional public-adapter capability used to avoid overwriting a later header owner. */
-	getHeaderFactory?: () => unknown;
 }
 
 export interface StartupInstallation {
@@ -444,7 +442,6 @@ export function installStartup(options: StartupInstallOptions): StartupInstallat
 	let disposed = false;
 	let dismissed = false;
 	let headerInstalled = false;
-	let installedHeaderFactory: unknown;
 	let widgetInstalled = false;
 	let overlayHandle: OverlayHandle | undefined;
 	let removeInput: (() => void) | undefined;
@@ -475,10 +472,9 @@ export function installStartup(options: StartupInstallOptions): StartupInstallat
 	};
 	const clearHeader = () => {
 		if (!headerInstalled || map.get("header") !== token) return;
-		const current = host.getHeaderFactory?.();
-		if (host.getHeaderFactory && current !== installedHeaderFactory) return;
-		if (host.setHeader) safeCall(() => host.setHeader?.(undefined));
+		headerInstalled = false;
 		map.delete("header");
+		if (host.setHeader) safeCall(() => host.setHeader?.(undefined));
 	};
 	const clearWidget = () => {
 		if (!widgetInstalled || map.get(STARTUP_WIDGET_KEY) !== token) return;
@@ -486,21 +482,17 @@ export function installStartup(options: StartupInstallOptions): StartupInstallat
 		map.delete(STARTUP_WIDGET_KEY);
 	};
 	const mountCompact = (): boolean => {
-		const factory = (tui: unknown, theme: unknown) => component(theme, false, tui as { requestRender?: () => void });
-		// Pi's public `setHeader` is the intended startup-header surface ("shown at
-		// startup, above chat"). Prefer it so the startup renders at the top of the
-		// terminal rather than inside the editor area. The injected ownership
-		// adapter, when present, still guards against overwriting a later owner;
-		// the widget remains the fallback when the header API is unavailable.
-		let currentHeader: unknown = Symbol("unreadable");
-		const observable =
-			host.getHeaderFactory &&
-			safeCall(() => {
-				currentHeader = host.getHeaderFactory?.();
+		const factory = (tui: unknown, theme: unknown) =>
+			Object.assign(component(theme, false, tui as { requestRender?: () => void }), {
+				dispose() {
+					// Pi disposes the outgoing header before invoking the next factory.
+					headerInstalled = false;
+					if (map.get("header") === token) map.delete("header");
+				},
 			});
-		const headerAvailable = host.setHeader !== undefined && (!observable || currentHeader === undefined);
-		if (headerAvailable && safeCall(() => host.setHeader?.(factory))) {
-			installedHeaderFactory = factory;
+		// The public header API has no ownership getter. Its component disposal
+		// lifecycle tells us when a later extension has taken over the surface.
+		if (host.setHeader && safeCall(() => host.setHeader?.(factory))) {
 			headerInstalled = true;
 			map.set("header", token);
 			return true;
@@ -567,7 +559,7 @@ export function installStartup(options: StartupInstallOptions): StartupInstallat
 			removeInput = undefined;
 			clearHeader();
 			clearWidget();
-			map.delete("installation");
+			if (map.get("installation") === token) map.delete("installation");
 		},
 	};
 	map.set("installation", token);

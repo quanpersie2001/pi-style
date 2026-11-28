@@ -53,32 +53,61 @@ function hideBatchMember(instance: object): void {
 	(instance as { hideComponent?: boolean }).hideComponent = true;
 }
 
-/**
- * Neutralize the native ToolExecutionComponent container fill for boxed
- * rendering: Pi's updateDisplay sets contentBox/selfRenderContainer bgFn to
- * toolPendingBg/toolErrorBg/toolSuccessBg before invoking the renderers. The
- * rendered boxes own their tint (box ⇒ background): boxed components wrap
- * their own lines in the status fill while boxless surfaces (quiet-tool rows,
- * tree panels, git/gh semantic cards, turn summaries) stay transparent — so
- * the container fill is always removed. The native Box padding (1,1) is
- * zeroed as well, or the frame would gain stray blank rows and an indent.
- * Runs on every boxed dispatch; updateDisplay re-applies both on the next
- * pass and this wrapper re-neutralizes them.
- */
+type ToolContainer = { paddingX: number; paddingY: number; setBgFn(fn: (text: string) => string): void };
+
+/** Selector certification does not certify the private layout it happens to use. */
+function toolContainer(instance: object): ToolContainer | undefined {
+	try {
+		const shell = dataMethod(instance, "getRenderShell");
+		if (shell ? shell.call(instance) !== "default" : "getRenderShell" in instance) return undefined;
+	} catch {
+		return undefined;
+	}
+	const container = ownData(instance, "contentBox");
+	if (!isObject(container)) return undefined;
+	for (const key of ["paddingX", "paddingY"]) {
+		const descriptor = Object.getOwnPropertyDescriptor(container, key);
+		if (
+			!descriptor ||
+			!("value" in descriptor) ||
+			!descriptor.writable ||
+			typeof descriptor.value !== "number" ||
+			!Number.isFinite(descriptor.value)
+		)
+			return undefined;
+	}
+	const method = dataMethod(container, "setBgFn");
+	if (!method) return undefined;
+	return container as ToolContainer;
+}
+
+function dataMethod(instance: object, key: string): ((...args: unknown[]) => unknown) | undefined {
+	let cursor: object | null = instance;
+	while (cursor) {
+		const descriptor = Object.getOwnPropertyDescriptor(cursor, key);
+		if (descriptor)
+			return "value" in descriptor && typeof descriptor.value === "function" ? descriptor.value : undefined;
+		cursor = Object.getPrototypeOf(cursor);
+	}
+	return undefined;
+}
+
+function selfShell(instance: object): boolean {
+	try {
+		return dataMethod(instance, "getRenderShell")?.call(instance) === "self";
+	} catch {
+		return false;
+	}
+}
+
+/** Only the supported default Box shell needs neutralization. Public self-shell
+ * renderers own their framing and padding and never enter this private route. */
 function neutralizeToolContainerBackground(instance: object): void {
-	const host = instance as {
-		getRenderShell?(): string;
-		selfRenderContainer?: { setBgFn?(fn: (text: string) => string): void; paddingX?: number; paddingY?: number };
-		contentBox?: { setBgFn?(fn: (text: string) => string): void; paddingX?: number; paddingY?: number };
-	};
-	const container =
-		typeof host.getRenderShell === "function" && host.getRenderShell() === "self"
-			? host.selfRenderContainer
-			: host.contentBox;
+	const container = toolContainer(instance);
 	if (!container) return;
 	container.paddingX = 0;
 	container.paddingY = 0;
-	if (typeof container.setBgFn === "function") container.setBgFn((text) => text);
+	container.setBgFn((text) => text);
 }
 
 type RenderFunction = (this: object, ...args: unknown[]) => unknown;
@@ -433,14 +462,7 @@ export function createToolDecorationOwner(snapshot: Partial<ToolDecorationSnapsh
 	};
 	// Native updateDisplay restores horizontal padding/fill, but not paddingY.
 	const containers = new Map<{ paddingY?: number }, number | undefined>();
-	const containerFor = (instance: object) => {
-		const host = instance as {
-			getRenderShell?(): string;
-			contentBox?: { paddingY?: number };
-			selfRenderContainer?: { paddingY?: number };
-		};
-		return host.getRenderShell?.() === "self" ? host.selfRenderContainer : host.contentBox;
-	};
+	const containerFor = toolContainer;
 	const restoreContainer = (container: { paddingY?: number } | undefined) => {
 		if (!container || !containers.has(container)) return;
 		const paddingY = containers.get(container);
@@ -483,7 +505,11 @@ export function createToolDecorationOwner(snapshot: Partial<ToolDecorationSnapsh
 			let renderer = Reflect.apply(original, instance, args);
 			// Exact public detached callbacks own a self shell and row-local state.
 			// Never feed them through Main's selector decoration or UI capture.
-			if (isDetachedToolRenderer(renderer)) return renderer;
+			if (isDetachedToolRenderer(renderer) || selfShell(instance)) return renderer;
+			if (state.snapshot.style === "compact-box" && !toolContainer(instance)) {
+				note(state, `${subtype}-unsupported-layout`);
+				return renderer;
+			}
 			capturedToolUi = (instance as { ui?: { requestRender?: (force?: boolean) => void } }).ui ?? capturedToolUi;
 			const bridge = publicToolRendererBridge(renderer);
 			if (bridge) {
@@ -495,7 +521,7 @@ export function createToolDecorationOwner(snapshot: Partial<ToolDecorationSnapsh
 						restoreShell();
 						return Reflect.apply(selected, this, rendererArgs);
 					}
-					const boxed = state.snapshot.style === "compact-box" && bridge.active();
+					const boxed = state.snapshot.style === "compact-box" && bridge.active() && !!toolContainer(instance);
 					if (boxed) noteNativeExpansion(instance, rendererArgs.at(-1));
 					else restoreShell();
 					const component = bridge.invoke(this, rendererArgs, boxed, restoreShell);
@@ -516,6 +542,7 @@ export function createToolDecorationOwner(snapshot: Partial<ToolDecorationSnapsh
 				if (typeof renderer !== "function") {
 					if (subtype === "tool-call-renderer")
 						return (callArgs: unknown, theme: unknown, context: unknown) => {
+							if (!validCallArgs([callArgs, theme, context]) || !toolContainer(instance)) return undefined;
 							noteNativeExpansion(instance, context);
 							const component = renderBoxedToolCall(
 								toolName,
@@ -532,6 +559,7 @@ export function createToolDecorationOwner(snapshot: Partial<ToolDecorationSnapsh
 							return component;
 						};
 					return (result: unknown, options: unknown, theme: unknown, context: unknown) => {
+						if (!validResultArgs([result, options, theme, context]) || !toolContainer(instance)) return undefined;
 						noteNativeExpansion(instance, context);
 						const component = renderBoxedToolResult(
 							toolName,
@@ -547,7 +575,7 @@ export function createToolDecorationOwner(snapshot: Partial<ToolDecorationSnapsh
 				}
 				return function (this: unknown, ...rendererArgs: unknown[]) {
 					const valid = subtype === "tool-call-renderer" ? validCallArgs(rendererArgs) : validResultArgs(rendererArgs);
-					if (!valid) {
+					if (!valid || !toolContainer(instance)) {
 						note(state, `${subtype}-malformed-context`);
 						return Reflect.apply(renderer, this, rendererArgs);
 					}

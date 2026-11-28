@@ -53,7 +53,6 @@ import {
 } from "./output-tree.js";
 import { compactToolPath } from "./path.js";
 import {
-	getStateElapsedMs,
 	getToolsRenderCacheSignature,
 	getToolsRenderConfig,
 	isResultSeen,
@@ -69,6 +68,8 @@ import {
 	memoizedStateComponent,
 	noteBoxedCallState,
 	noteExecutionStart,
+	stateElapsedMs,
+	toolExpandHint,
 } from "./shared.js";
 
 const MAX_LINE_CHARS = 2000;
@@ -268,7 +269,7 @@ function renderBoxedBashCall(
 		detailLines.push(theme.fg("dim", "No output received yet"));
 		return renderBoxedToolCall(theme, "Bash", detailLines, {
 			...base,
-			pendingLabel: formatBoxedRunningStatus(theme, getStateElapsedMs(context.state)),
+			pendingLabel: formatBoxedRunningStatus(theme, stateElapsedMs(context)),
 		});
 	}
 	// Streaming (a result renderer already continues this box) and terminal
@@ -434,7 +435,7 @@ function renderBashStreamingResult(
 		? findBackwardLineStart(raw, getToolsRenderConfig().maxCollapsedLines + 10, contentEnd)
 		: 0;
 	const body = stripBashToolNoticeLines(stripAnsi(raw.slice(tailStart, contentEnd)));
-	const elapsed = getStateElapsedMs(context.state);
+	const elapsed = stateElapsedMs(context);
 	const emptyLines: string[] = [theme.fg("dim", "No output received yet")];
 	if (!hasOutput && isInteractiveCommand(context?.args?.command) && (elapsed ?? 0) >= 1000) {
 		emptyLines.push(theme.fg("dim", "The process may be waiting for terminal input"));
@@ -461,7 +462,7 @@ function renderBashFinalResult(
 	const clean = stripAnsi(raw);
 	const { status, body: statusStripped } = parseBashTerminalStatus(clean);
 	const output = stripBashToolNoticeLines(statusStripped);
-	const elapsed = getStateElapsedMs(context.state);
+	const elapsed = stateElapsedMs(context);
 	const outputColor = isError ? "error" : "toolOutput";
 	const footer = bashFooter(theme, status, elapsed, output, isError);
 	const errorLabel = isError ? (bashErrorLabel(status) ?? "✗ Error") : undefined;
@@ -487,7 +488,7 @@ function renderBashFinalResult(
 				widthKey,
 				referenceLines,
 				footerLines: [footer],
-				...(totalLinesBefore > 0 ? { expandHint: "Ctrl+O for more" } : {}),
+				...(totalLinesBefore > 0 ? { expandHint: toolExpandHint(context) } : {}),
 				isError,
 				isPartial: false,
 				...(errorLabel ? { errorLabel } : {}),
@@ -953,14 +954,20 @@ function renderSemanticPanel(theme: BoxTheme, toolCallId: string, context: Boxed
 				if (isGhClass(state.cls)) {
 					const ghState: { cls: GhSemanticClass; parsed?: GhParsedSemantic } = { cls: state.cls };
 					if (state.parsed !== undefined) ghState.parsed = state.parsed as GhParsedSemantic;
-					return renderGhCardLines(theme, ghState, width);
+					return renderGhCardLines(theme, ghState, width, toolExpandHint(context, ""));
 				}
 				const gitState: { cls: GitSemanticClass; parsed?: GitParsedSemantic } = { cls: state.cls };
 				if (state.parsed !== undefined) gitState.parsed = state.parsed as GitParsedSemantic;
 				return renderGitCardLines(theme, gitState, width);
 			};
 			if (!state.finished) return renderFresh();
-			const cacheKey = [themeCacheKey(theme), getToolsRenderCacheSignature(), width, state.revision].join("|");
+			const cacheKey = [
+				themeCacheKey(theme),
+				getToolsRenderCacheSignature(),
+				width,
+				state.revision,
+				toolExpandHint(context, ""),
+			].join("|");
 			if (state.renderCache?.key === cacheKey) return state.renderCache.lines;
 			const lines = renderFresh();
 			state.renderCache = { key: cacheKey, lines };
@@ -1101,11 +1108,12 @@ export const bashTool: BoxedToolDefinition = {
 				"bash-final-result",
 				theme,
 				context.state,
+				toolExpandHint(context),
 				Boolean(options.expanded),
 				Boolean(context.isError),
 				String(context?.args?.command ?? ""),
 				raw,
-				getStateElapsedMs(context.state) ?? "",
+				stateElapsedMs(context) ?? "",
 			),
 			() => renderBashFinalResult(theme, raw, options, context),
 		);

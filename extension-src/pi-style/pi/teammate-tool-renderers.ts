@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
 import { renderBoxedToolCall, renderBoxedToolResult } from "../features/tools/boxed/index.js";
-import type { BoxedToolContext, BoxedToolResult } from "../features/tools/boxed/shared.js";
+import { type BoxedToolContext, type BoxedToolResult, withToolOutputPad } from "../features/tools/boxed/shared.js";
 import { TEAM_TOOL_NAMES } from "../features/tools/boxed/teams.js";
 import type { BoxTheme } from "../shared/box.js";
 
@@ -53,6 +53,7 @@ function boxedContext(context: unknown): BoxedToolContext | undefined {
 	)
 		return undefined;
 	return {
+		...context,
 		args,
 		toolCallId,
 		// The typeof guard yields bare `Function`; wrap it instead of asserting
@@ -84,11 +85,15 @@ export function registerTeammateToolRenderers(pi: ExtensionAPI): void {
 			// pass plain records. Narrow at the boundary instead of casting.
 			renderCall: (args, theme, context) => {
 				const boxed = boxedContext(context);
-				return boxed && isRecord(args) ? renderBoxedToolCall(name, args, theme, boxed) : EMPTY_RENDER;
+				return boxed && isRecord(args)
+					? withToolOutputPad(renderBoxedToolCall(name, args, theme, boxed), boxed)
+					: EMPTY_RENDER;
 			},
 			renderResult: (result, options, theme, context) => {
 				const boxed = boxedContext(context);
-				return boxed ? renderBoxedToolResult(name, result, options, theme, boxed) : EMPTY_RENDER;
+				return boxed
+					? withToolOutputPad(renderBoxedToolResult(name, result, options, theme, boxed), boxed)
+					: EMPTY_RENDER;
 			},
 		};
 	});

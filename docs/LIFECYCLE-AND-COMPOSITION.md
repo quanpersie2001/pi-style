@@ -82,11 +82,11 @@ Passing through autocomplete is not full editor composition — pi-style never c
 
 ## Footer composition
 
-While the status line is enabled, pi-style replaces the native footer with an empty owned component so footer/status output is not duplicated. The footer factory captures Pi's `ReadonlyFooterDataProvider` for branch/extension-status data and subscribes to branch changes. Restoration renders no decorative replacement and calls `setFooter(undefined)` only while pi-style still owns the footer. Because footer ownership is singleton, this bridge is a capability-dependent adapter, not a guaranteed installation.
+While the status line is enabled, pi-style replaces the native footer with an empty owned component so footer/status output is not duplicated. The footer factory captures Pi's `ReadonlyFooterDataProvider` for branch/extension-status data and subscribes to branch changes. Restoration renders no decorative replacement and calls `setFooter(undefined)` only while pi-style still owns the footer. Pi disposes the outgoing footer before mounting a replacement; disposal revokes pi-style ownership and releases the branch subscription. Because footer ownership is singleton, this bridge is a capability-dependent adapter, not a guaranteed installation.
 
 ## Header and startup composition
 
-Compact startup uses the namespaced widget by default and may use `setHeader` only when a safe owner-observation adapter (`getHeaderFactory`) is injected; an unobservable header is never claimed. Overlay startup uses `ctx.ui.custom(..., { overlay: true })` with a dismiss handle, closed on input, agent start, session replacement, or configured timeout. Startup data is collected before mounting; render methods never scan files or resources.
+Compact startup uses public `setHeader`, with a namespaced widget fallback if unavailable. Pi exposes no public header ownership getter: mounting intentionally replaces any existing header. When Pi disposes the outgoing header component during another extension's replacement, pi-style revokes ownership so later cleanup cannot erase that replacement. Overlay startup uses `ctx.ui.custom(..., { overlay: true })` with a dismiss handle, closed on input, agent start, session replacement, or configured timeout. Startup data is collected before mounting; render methods never scan files or resources.
 
 ## Compatibility patch lifecycle
 

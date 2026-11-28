@@ -18,8 +18,8 @@ import { formatElapsedMs } from "../../../shared/elapsed.js";
 import { safeTruncateToWidth } from "../../../shared/render-budget.js";
 import { parseSimpleBashCommand } from "./command-shape.js";
 import { pluralForm, TREE_INDENT } from "./output-tree.js";
-import { getStateElapsedMs } from "./session-config.js";
 import type { BoxedToolContext } from "./shared.js";
+import { stateElapsedMs, toolExpandHint } from "./shared.js";
 
 // ── Classification ──────────────────────────────────────────────────────────
 
@@ -810,7 +810,7 @@ function renderListCard(theme: BoxTheme, parsed: GhListParsed, out: string[], wi
 	return out;
 }
 
-function renderBodyPreview(theme: BoxTheme, body: string, out: string[], width: number): string[] {
+function renderBodyPreview(theme: BoxTheme, body: string, out: string[], width: number, expandHint: string): string[] {
 	const bodyLines = body.replace(/\s+$/u, "").split("\n");
 	const visible = bodyLines.slice(0, GH_BODY_PREVIEW_LINES);
 	for (const line of visible) {
@@ -818,12 +818,18 @@ function renderBodyPreview(theme: BoxTheme, body: string, out: string[], width: 
 	}
 	const more = bodyLines.length - visible.length;
 	if (more > 0) {
-		out.push(safeTruncateToWidth(`  ${theme.fg("dim", `… ${more} more lines · Ctrl+O`)}`, width, "…"));
+		out.push(safeTruncateToWidth(`  ${theme.fg("dim", `… ${more} more lines · ${expandHint}`)}`, width, "…"));
 	}
 	return out;
 }
 
-function renderViewCard(theme: BoxTheme, parsed: GhViewParsed, out: string[], width: number): string[] {
+function renderViewCard(
+	theme: BoxTheme,
+	parsed: GhViewParsed,
+	out: string[],
+	width: number,
+	expandHint: string,
+): string[] {
 	const stateParts = [theme.fg(ghStateColor(parsed.state), parsed.state)];
 	if (parsed.baseRefName && parsed.headRefName) {
 		stateParts.push(theme.fg("dim", "·"), theme.fg("text", `${parsed.baseRefName} → ${parsed.headRefName}`));
@@ -863,7 +869,7 @@ function renderViewCard(theme: BoxTheme, parsed: GhViewParsed, out: string[], wi
 			safeTruncateToWidth(`  ${theme.fg("dim", "mergeable")} ${theme.fg("text", parsed.mergeable)}`, width, "…"),
 		);
 	}
-	if (parsed.body?.trim()) renderBodyPreview(theme, parsed.body, out, width);
+	if (parsed.body?.trim()) renderBodyPreview(theme, parsed.body, out, width, expandHint);
 	return out;
 }
 
@@ -957,13 +963,15 @@ export function renderGhCardLines(
 	theme: BoxTheme,
 	state: { readonly cls: GhSemanticClass; readonly parsed?: GhParsedSemantic },
 	width: number,
+	expandHint = toolExpandHint({}, ""),
 ): string[] {
 	const safeWidth = Math.max(1, width);
 	const out: string[] = [safeTruncateToWidth(ghCardHeader(theme, state.cls, state.parsed), safeWidth, "…")];
 	const parsed = state.parsed;
 	if (!parsed) return out;
 	if (parsed.kind === "pr-list" || parsed.kind === "issue-list") renderListCard(theme, parsed, out, safeWidth);
-	else if (parsed.kind === "pr-view" || parsed.kind === "issue-view") renderViewCard(theme, parsed, out, safeWidth);
+	else if (parsed.kind === "pr-view" || parsed.kind === "issue-view")
+		renderViewCard(theme, parsed, out, safeWidth, expandHint);
 	else if (parsed.kind === "pr-checks") renderChecksCard(theme, parsed, out, safeWidth);
 	else if (parsed.kind === "pr-create") renderCreateCard(theme, parsed, out, safeWidth);
 	else if (parsed.kind === "run-list") renderRunListCard(theme, parsed, out, safeWidth);
@@ -990,7 +998,7 @@ export function renderGhRunJobResult(
 	context: BoxedToolContext,
 ): Component {
 	const expanded = Boolean(options.expanded);
-	const elapsedMs = getStateElapsedMs(context.state);
+	const elapsedMs = stateElapsedMs(context);
 	const footerParts: string[] = [];
 	if (elapsedMs !== undefined) footerParts.push(theme.fg("text", formatElapsedMs(elapsedMs)));
 	const footer = footerParts.join(theme.fg("dim", " · "));

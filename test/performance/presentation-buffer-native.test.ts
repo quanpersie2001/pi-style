@@ -1,4 +1,3 @@
-import { fileURLToPath, pathToFileURL } from "node:url";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { AssistantMessageComponent, initTheme } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
@@ -14,6 +13,8 @@ import {
 	retainPiCompatibilityProbe,
 	targetSpecs,
 } from "../../extension-src/pi-style/pi/compatibility-probe.js";
+
+import { piRuntimeRoot, piRuntimeVersion } from "../helpers/pi-runtime.js";
 
 function message(text: string): AssistantMessage {
 	return {
@@ -129,7 +130,7 @@ describe("certified native presentation buffering", () => {
 	it("preserves frame output while reducing native rebuilds", () => {
 		initTheme("dark", false);
 		const run = (enabled: boolean) => {
-			const report = probePiCompatibility("1.5.2", {
+			const report = probePiCompatibility(piRuntimeVersion, {
 				config: normalizeConfig(),
 				assistantPresentation: enabled,
 			});
@@ -165,9 +166,8 @@ describe("certified native presentation buffering", () => {
 	});
 
 	it.each(["index.js", "bundle/index.js"])("preserves decorated mixed/many-block frames on %s", async (artifact) => {
-		const root = fileURLToPath(new URL("../../node_modules/@earendil-works/pi-coding-agent/", import.meta.url));
 		const host: typeof import("@earendil-works/pi-coding-agent") = await import(
-			pathToFileURL(`${root}dist/${artifact}`).href
+			new URL(`dist/${artifact}`, piRuntimeRoot).href
 		);
 		host.initTheme("dark", false);
 		const specs = targetSpecs.filter((spec) => spec.subtype === "native-assistant-message");
@@ -180,7 +180,7 @@ describe("certified native presentation buffering", () => {
 				const run = (enabled: boolean) => {
 					__resetMessageDecorationTestState();
 					setThoughtLabelTheme({ fg: (_color, text) => text });
-					const report = probePiCompatibility("1.5.2", {
+					const report = probePiCompatibility(piRuntimeVersion, {
 						config: normalizeConfig(),
 						assistantPresentation: enabled,
 						messageSnapshot: {

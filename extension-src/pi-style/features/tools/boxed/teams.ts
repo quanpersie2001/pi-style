@@ -9,7 +9,7 @@ import { type BatchToolMeta, EMPTY_BATCH_COMPONENT, registerBatchCall, registerB
 import { compactToolPath } from "./path.js";
 import { isResultSeen, markResultSeen, teamEventGlyph } from "./session-config.js";
 import type { BoxedToolDefinition, BoxedToolResult } from "./shared.js";
-import { formatDuration, formatTokens, normalizeModelLabel, normalizePreview } from "./shared.js";
+import { formatDuration, formatTokens, normalizeModelLabel, normalizePreview, toolExpandHint } from "./shared.js";
 import {
 	hasTeammateRunHandle,
 	rememberTaskRuns,
@@ -215,6 +215,7 @@ function agentLine(
 	},
 	expanded: boolean,
 	live: boolean,
+	expandHint = toolExpandHint({}, "to expand"),
 ): string[] {
 	const members = batch.members;
 	const events = members.map((member) => memberEvent(member, live));
@@ -249,7 +250,7 @@ function agentLine(
 				`${theme.fg("dim", i === members.length - 1 ? "└─" : "├─")} ${theme.fg(event.color, event.glyph)} ${member ? memberDetail(member, expanded) : ""}${settlementTail(event.settlement)}`,
 			);
 		}
-		if (max < members.length) lines.push(theme.fg("dim", `   … ${members.length - max} more · Ctrl+O to expand`));
+		if (max < members.length) lines.push(theme.fg("dim", `   … ${members.length - max} more · ${expandHint}`));
 	}
 	for (const member of members) {
 		const foreground = member.effectiveMode === "foreground";
@@ -287,7 +288,10 @@ export const agentTool: BoxedToolDefinition = {
 		if (self && typeof cachedData.model === "string") self.modelRef = clean(cachedData.model, 120);
 		if (self && typeof cachedData.agentId === "string") self.runId = cachedData.agentId;
 		if (!isLeader) return EMPTY_BATCH_COMPONENT;
-		return rows(() => agentLine(theme, batch, context.expanded, context.executionStarted), 10000);
+		return rows(
+			() => agentLine(theme, batch, context.expanded, context.executionStarted, toolExpandHint(context, "to expand")),
+			10000,
+		);
 	},
 	result(result, options, theme, context) {
 		const mode = modeKey(context.args);
@@ -408,6 +412,7 @@ function cardLines(
 	theme: BoxTheme,
 	options: {
 		head: string;
+		expandHint: string;
 		body?: string | undefined;
 		failure?: string | undefined;
 		failurePrefix?: string | undefined;
@@ -422,7 +427,9 @@ function cardLines(
 		? `${glyph} ${options.head} · ${options.failurePrefix ?? ""}${options.failure}`
 		: `${glyph} ${options.head}`;
 	if (!options.expanded)
-		return [`${headLine}${body && !options.failure ? theme.fg("dim", " (Ctrl+O to expand)") : ""}`];
+		return [
+			`${headLine}${body && !options.failure && options.expandHint ? theme.fg("dim", ` (${options.expandHint})`) : ""}`,
+		];
 	// Expanded body: no rail glyph — a hanging dim block (first row `└─`, the rest
 	// aligned) matches every other team card.
 	return [headLine, ...(body ? hangingBody(theme, physicalLines(body)) : [])];
@@ -455,6 +462,7 @@ function messageTool(
 			// the render closure keeps the one-line card current (ADR 0012 §9).
 			const render = (expanded: boolean): string[] =>
 				cardLines(theme, {
+					expandHint: toolExpandHint(context, "to expand"),
 					head: head(label),
 					...(body !== undefined ? { body } : {}),
 					...(typeof context.state.teamMessageFailure === "string"
@@ -495,7 +503,7 @@ const peerLabel = (peerSessionId: unknown): string => {
  *  is untrusted plain text and only ever renders behind expansion. */
 export const peerSessionsTool: BoxedToolDefinition = {
 	call: (_args, theme) => rows(() => [`${theme.fg("muted", teamEventGlyph("settled"))} Peer sessions`], 1),
-	result(result, options, theme) {
+	result(result, options, theme, context) {
 		if (options.isPartial) return empty;
 		const text = textResult(result);
 		const value = parseJson(text);
@@ -510,7 +518,7 @@ export const peerSessionsTool: BoxedToolDefinition = {
 			return `${theme.fg("dim", index === 0 ? "└─" : "  ")} ${theme.fg("text", name)}${facets ? ` ${theme.fg("dim", facets)}` : ""}`;
 		});
 		if (peers.length > shown.length)
-			lines.push(theme.fg("dim", `   … ${peers.length - shown.length} more · Ctrl+O to expand`));
+			lines.push(theme.fg("dim", `   … ${peers.length - shown.length} more · ${toolExpandHint(context, "to expand")}`));
 		return rows(() => lines, limit + 1);
 	},
 };
@@ -521,6 +529,7 @@ export const peerSendTool: BoxedToolDefinition = {
 		const body = typeof args.text === "string" ? args.text : undefined;
 		const render = (expanded: boolean): string[] =>
 			cardLines(theme, {
+				expandHint: toolExpandHint(context, "to expand"),
 				head,
 				...(body !== undefined ? { body } : {}),
 				...(typeof context.state.teamPeerFailure === "string" ? { failure: context.state.teamPeerFailure } : {}),

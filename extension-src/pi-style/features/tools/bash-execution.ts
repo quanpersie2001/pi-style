@@ -42,6 +42,7 @@ interface BashExecutionInstance {
 	command: string;
 	status: "running" | "cancelled" | "error" | "complete";
 	exitCode?: number | null;
+	expanded?: boolean;
 	contentContainer: { render(width: number): string[] };
 	/** Wall-clock start captured on the first boxed render for the live `◌ Running · Ns` footer. */
 	piStyleStart?: number;
@@ -101,7 +102,7 @@ export function renderBashExecutionBox(instance: unknown, args: unknown[]): stri
 	try {
 		if (host.piStyleStart === undefined) host.piStyleStart = Date.now();
 		const renderedWidth = boxWidth(width);
-		const cacheKey = `${themeCacheKey(theme)}|${getToolHeaderGlyph()}|${width}|${host.status}|${host.exitCode ?? ""}|${host.command}`;
+		const cacheKey = `${themeCacheKey(theme)}|${getToolHeaderGlyph()}|${width}|${host.status}|${host.exitCode ?? ""}|${host.expanded ?? false}|${host.command}`;
 		if (host.status !== "running" && host.piStyleRenderCache?.key === cacheKey) return host.piStyleRenderCache.lines;
 		const inner = boxInnerWidth(renderedWidth);
 		// The box owns its status tint (box ⇒ background) and, on failure, its

@@ -9,11 +9,11 @@ import {
 	renderBoxedToolCall,
 	renderBoxedToolResult,
 } from "../../../shared/box.js";
-import { formatElapsedMs, getElapsedMs } from "../../../shared/elapsed.js";
+import { formatElapsedMs } from "../../../shared/elapsed.js";
 import { safeVisibleWidth } from "../../../shared/render-budget.js";
 import { AdaptiveDiffComponent, buildSplitRows, countDiffStats } from "../../../shared/split-diff.js";
 import { compactToolPath } from "./path.js";
-import { getStateElapsedMs, isResultSeen } from "./session-config.js";
+import { isResultSeen } from "./session-config.js";
 import {
 	type BoxedToolContext,
 	type BoxedToolDefinition,
@@ -26,7 +26,9 @@ import {
 	noteBoxedResultPhase,
 	noteDiffHeaderStats,
 	noteExecutionStart,
+	resultElapsedMs,
 	stateElapsedMs,
+	toolExpandHint,
 } from "./shared.js";
 
 const MAX_HIGHLIGHT_DIFF_CHARS = 12000;
@@ -134,7 +136,7 @@ function quickEditDiffFooter(
 	result: { content?: readonly unknown[]; details?: unknown },
 	context: BoxedToolContext,
 ): string {
-	const elapsedMs = getElapsedMs(result) ?? getStateElapsedMs(context.state);
+	const elapsedMs = resultElapsedMs(result, context);
 	return elapsedMs === undefined ? "" : theme.fg("text", formatElapsedMs(elapsedMs));
 }
 
@@ -191,6 +193,8 @@ function renderQuickEditResult(
 			"quick-edit-diff-result",
 			theme,
 			context.state,
+			toolExpandHint(context, "more"),
+			toolExpandHint(context, "to show full diff"),
 			config.toolLabel,
 			Boolean(expanded),
 			diff,
@@ -207,8 +211,10 @@ function renderQuickEditResult(
 				Boolean(language) && diff.length <= MAX_HIGHLIGHT_DIFF_CHARS && rows.length <= MAX_HIGHLIGHT_DIFF_ROWS;
 
 			const maxRows = expanded ? 160 : 36;
-			const diffView = new AdaptiveDiffComponent(theme, rows, maxRows, shouldHighlight ? language : undefined);
-			const expandHint = !expanded && diffView.hasCollapsed() ? "Ctrl+O more" : undefined;
+			const diffView = new AdaptiveDiffComponent(theme, rows, maxRows, shouldHighlight ? language : undefined, {
+				expandHint: toolExpandHint(context, "to show full diff"),
+			});
+			const expandHint = !expanded && diffView.hasCollapsed() ? toolExpandHint(context, "more") : undefined;
 
 			return renderBoxedToolResult(
 				theme,
@@ -234,7 +240,7 @@ function renderQuickEditResult(
 }
 
 function quickEditFooter(theme: BoxTheme, context: BoxedToolContext): string {
-	const elapsedMs = getStateElapsedMs(context.state);
+	const elapsedMs = stateElapsedMs(context);
 	return elapsedMs === undefined ? "" : theme.fg("text", formatElapsedMs(elapsedMs));
 }
 

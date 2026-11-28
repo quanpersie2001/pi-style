@@ -7,7 +7,7 @@ import { fgHex, isHexColor, stripAnsi, visibleWidth } from "../../shared/ansi.js
 import type { BoxTheme } from "../../shared/box.js";
 import { safeTruncateToWidth } from "../../shared/render-budget.js";
 import { teamEventGlyph } from "../tools/boxed/session-config.js";
-import { formatDuration, formatTokens, normalizePreview } from "../tools/boxed/shared.js";
+import { formatDuration, formatTokens, normalizePreview, toolExpandHint } from "../tools/boxed/shared.js";
 import { settleTeammateRun } from "../tools/boxed/team-run-labels.js";
 
 export const TEAMMATE_MESSAGE_TYPES = new Set(["teammate-notification", "teammate-message"]);
@@ -267,7 +267,12 @@ export function registerTeammateMessageRenderers(pi: ExtensionAPI): void {
 				// color from `details.color`.
 				const headLine = `${theme.fg("muted", teamEventGlyph("settled"))} Message from ${styledTeammate(theme, `@${from}`, data.color)}`;
 				if (!options.expanded)
-					return [safeTruncateToWidth(`${headLine}${hasBody ? theme.fg("dim", " (Ctrl+O to expand)") : ""}`, width)];
+					return [
+						safeTruncateToWidth(
+							`${headLine}${hasBody ? theme.fg("dim", ` (${toolExpandHint(options, "to expand")})`) : ""}`,
+							width,
+						),
+					];
 				// Expanded: the identical head minus the hint, then the body as a
 				// hanging dim block (no rail glyph), verbatim after the clean/lines
 				// guards.

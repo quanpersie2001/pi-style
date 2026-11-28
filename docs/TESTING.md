@@ -112,7 +112,7 @@ For every Tier C patch: supported shape installs once; repeated install is idemp
 
 Performance regressions fail CI only after stable baselines exist; before that, record measurements and alert thresholds.
 
-The explicit Pi 1.5.2 assistant-buffer benchmark runs separately from CI:
+The assistant-buffer benchmark runs separately from CI against the selected Pi runtime (historical Pi 1.5.2 measurements remain linked below):
 
 ```sh
 npx vitest bench --run test/performance/presentation-buffer.bench.ts
@@ -123,6 +123,16 @@ It compares real modular and bundled native components with buffering enabled/di
 Image/tool hotpath regressions cover preserved image encodings through native entry rebuilds, one-anchor-per-line fullscreen placement reuse, zero-copy clipboard views, bounded per-tool fingerprint hashing and indexed batch lookups. See [audit evidence and remaining bottlenecks](benchmarks/render-hotpaths.md). These enforce deterministic work/freshness contracts; terminal paint and initial image decode/transfer remain manual measurements.
 
 Thumbnail-specific checks use `test/unit/image-preview-preparation.test.ts`, `test/performance/image-thumbnail-preparation.test.ts`, and `test/integration/image-preview-{worker,runtime}.test.ts`. They cover bounded queues/artifacts, actual PNG/JPEG/WebP decoding outside the UI thread, abort/deadline teardown, original-byte invariants, metadata fallback, and live repaint/lifecycle hydration. Build copies the source worker next to the dist extension; package verification must check both worker paths. A successful worker test is not a terminal first-paint or RSS measurement.
+
+## Pi runtime selection
+
+CI runs the full check stages with Pi `1.6.0` and `1.7.0` dependencies. Native-artifact suites share `test/helpers/pi-runtime.ts`; by default they use the repository install. To select another installed coding-agent package root for explicit modular/bundled suites:
+
+```sh
+PI_STYLE_TEST_RUNTIME_ROOT=/absolute/path/to/pi-coding-agent npm test
+```
+
+This override does not redirect ordinary package imports or typechecking. Install the four matching Pi development packages to validate the entire project against that version. Identity-artifact tests also discover available managed/global installs and fail loudly on unrecorded identities. Both artifacts are checked independently; the package smoke only validates source-entry wiring, not an interactive terminal launch.
 
 ## Manual terminal matrix
 
@@ -135,7 +145,8 @@ Thumbnail-specific checks use `test/unit/image-preview-preparation.test.ts`, `te
 | Color | truecolor, 256-color approximation, `NO_COLOR` |
 | Environment | local, tmux, SSH where practical |
 | Lifecycle | startup, reload, new/resume/fork, shutdown |
-| Content | long model/path/branch, multiline prompt, streaming, expanded tools |
+| Content | long model/path/branch, multiline prompt scrolled up/down, streaming, expanded tools, images at screen bottom |
+| Pi 1.7 | `!`/`!!`, compaction, remapped keys, `--tools` restrictions, custom `--agent-dir`, terminal resume |
 
 Manual evidence records Pi version, terminal/version, OS, config preset, and observed limitations. This remains manual evidence pending for the real-terminal matrix.
 
