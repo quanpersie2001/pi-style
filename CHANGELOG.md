@@ -1,17 +1,10 @@
 # Changelog
 
-## [Unreleased]
+## [0.5.21] - 2026-12-03
 
 ### Bug Fixes
 
-- Support Pi 1.8 with audited modular/bundled identities, matching development dependencies, and a three-version CI matrix.
-- Restore compact boxes for self-rendered MCP and native edit tools without changing their shells or MCP settings; preserve pi-style-owned teammate and detached renderers.
-- Keep mixed native/boxed turns reachable by selecting only boxed summary leaders and excluding native fallbacks from collapsed counts.
-- Refresh status usage after standalone usage entries are appended while idle, coalescing aggregation outside render.
-
-### Testing
-
-- Verify native Markdown list, HTML, LaTeX, and quote rendering without duplicate syntax wrappers.
+- *(compat)* Support Pi 1.8 and restore self-shell tool boxes
 
 ## [0.5.20] - 2026-11-28
 
