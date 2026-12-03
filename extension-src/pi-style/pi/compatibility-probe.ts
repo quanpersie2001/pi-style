@@ -43,7 +43,7 @@ import {
  * changes the identity degrades that single surface to its native fallback while
  * every other surface continues.
  */
-export const SUPPORTED_VERSION_RANGE = ">=0.83.0 <0.86.0 || >=0.99.0 <0.100.0 || >=1.0.0 <1.8.0";
+export const SUPPORTED_VERSION_RANGE = ">=0.83.0 <0.86.0 || >=0.99.0 <0.100.0 || >=1.0.0 <1.9.0";
 export const SUPPORTED_PI_VERSIONS: readonly string[] = Object.freeze([
 	"0.83.0",
 	"0.84.0",
@@ -64,6 +64,7 @@ export const SUPPORTED_PI_VERSIONS: readonly string[] = Object.freeze([
 	"1.5.2",
 	"1.6.0",
 	"1.7.0",
+	"1.8.0",
 ]);
 
 /** A recorded native identity for one certified surface. */
@@ -169,6 +170,10 @@ export interface KnownNativeIdentity {
 // addMessageToChat forwards the error and restores expansion. handleEvent adds
 // programResume reporting only for message_start/agent_settled; compaction
 // remains synchronous after init. Eight other identities and private layouts hold.
+// 1.8.0: only handleEvent changes in both artifact families: every usage entry
+// requests a footer redraw, while only cache_warm adds a transcript notice.
+// The compaction delegate passes entry_appended through unchanged. All ten other
+// identities, descriptor gates and the Bash inherited-render invariant hold.
 export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNativeIdentity[]>> = Object.freeze({
 	"native-assistant-message:render": Object.freeze([
 		Object.freeze({
@@ -213,8 +218,18 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 				"1.5.2",
 			]),
 		}),
-		Object.freeze({ name: "render", arity: 1, fingerprint: "4710a343", versions: Object.freeze(["1.6.0", "1.7.0"]) }),
-		Object.freeze({ name: "render", arity: 1, fingerprint: "d80db74d", versions: Object.freeze(["1.6.0", "1.7.0"]) }),
+		Object.freeze({
+			name: "render",
+			arity: 1,
+			fingerprint: "4710a343",
+			versions: Object.freeze(["1.6.0", "1.7.0", "1.8.0"]),
+		}),
+		Object.freeze({
+			name: "render",
+			arity: 1,
+			fingerprint: "d80db74d",
+			versions: Object.freeze(["1.6.0", "1.7.0", "1.8.0"]),
+		}),
 	]),
 	"native-assistant-message:updateContent": Object.freeze([
 		Object.freeze({
@@ -281,13 +296,13 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 			name: "updateContent",
 			arity: 1,
 			fingerprint: "2af1ccd2",
-			versions: Object.freeze(["1.5.0", "1.5.2", "1.6.0", "1.7.0"]),
+			versions: Object.freeze(["1.5.0", "1.5.2", "1.6.0", "1.7.0", "1.8.0"]),
 		}),
 		Object.freeze({
 			name: "updateContent",
 			arity: 1,
 			fingerprint: "294ba40e",
-			versions: Object.freeze(["1.5.0", "1.5.2", "1.6.0", "1.7.0"]),
+			versions: Object.freeze(["1.5.0", "1.5.2", "1.6.0", "1.7.0", "1.8.0"]),
 		}),
 	]),
 	"native-compaction-message:updateDisplay": Object.freeze([
@@ -324,13 +339,13 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 			name: "updateDisplay",
 			arity: 0,
 			fingerprint: "75f83da8",
-			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0"]),
+			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0"]),
 		}),
 		Object.freeze({
 			name: "updateDisplay",
 			arity: 0,
 			fingerprint: "6af7b56a",
-			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0"]),
+			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0"]),
 		}),
 	]),
 	"native-branch-message:updateDisplay": Object.freeze([
@@ -363,13 +378,13 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 			name: "updateDisplay",
 			arity: 0,
 			fingerprint: "853790dd",
-			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0"]),
+			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0"]),
 		}),
 		Object.freeze({
 			name: "updateDisplay",
 			arity: 0,
 			fingerprint: "cb7c26ef",
-			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0"]),
+			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0"]),
 		}),
 	]),
 	"native-skill-message:addMessageToChat": Object.freeze([
@@ -401,8 +416,18 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 			fingerprint: "8f19868a",
 			versions: Object.freeze(["1.5.2", "1.6.0"]),
 		}),
-		Object.freeze({ name: "addMessageToChat", arity: 2, fingerprint: "02e6d258", versions: Object.freeze(["1.7.0"]) }),
-		Object.freeze({ name: "addMessageToChat", arity: 2, fingerprint: "bb9e014e", versions: Object.freeze(["1.7.0"]) }),
+		Object.freeze({
+			name: "addMessageToChat",
+			arity: 2,
+			fingerprint: "02e6d258",
+			versions: Object.freeze(["1.7.0", "1.8.0"]),
+		}),
+		Object.freeze({
+			name: "addMessageToChat",
+			arity: 2,
+			fingerprint: "bb9e014e",
+			versions: Object.freeze(["1.7.0", "1.8.0"]),
+		}),
 	]),
 	"native-skill-message:updateDisplay": Object.freeze([
 		Object.freeze({
@@ -434,13 +459,13 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 			name: "updateDisplay",
 			arity: 0,
 			fingerprint: "4f7bb9dd",
-			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0"]),
+			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0"]),
 		}),
 		Object.freeze({
 			name: "updateDisplay",
 			arity: 0,
 			fingerprint: "9dc192da",
-			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0"]),
+			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0"]),
 		}),
 	]),
 	"native-custom-message:rebuild": Object.freeze([
@@ -497,13 +522,13 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 			name: "rebuild",
 			arity: 0,
 			fingerprint: "c1e7746b",
-			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0"]),
+			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0"]),
 		}),
 		Object.freeze({
 			name: "rebuild",
 			arity: 0,
 			fingerprint: "cf058fc5",
-			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0"]),
+			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0"]),
 		}),
 	]),
 	"tool-call-renderer:getCallRenderer": Object.freeze([
@@ -538,6 +563,7 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 				"1.5.2",
 				"1.6.0",
 				"1.7.0",
+				"1.8.0",
 			]),
 		}),
 		// 0.85.0 bundled: same drift, minified.
@@ -559,6 +585,7 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 				"1.5.2",
 				"1.6.0",
 				"1.7.0",
+				"1.8.0",
 			]),
 		}),
 	]),
@@ -594,6 +621,7 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 				"1.5.2",
 				"1.6.0",
 				"1.7.0",
+				"1.8.0",
 			]),
 		}),
 		// 0.85.0 bundled: same drift, minified.
@@ -615,6 +643,7 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 				"1.5.2",
 				"1.6.0",
 				"1.7.0",
+				"1.8.0",
 			]),
 		}),
 	]),
@@ -673,13 +702,13 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 			name: "BashExecutionComponent",
 			arity: 2,
 			fingerprint: "fc952f5c",
-			versions: Object.freeze(["1.7.0"]),
+			versions: Object.freeze(["1.7.0", "1.8.0"]),
 		}),
 		Object.freeze({
 			name: "BashExecutionComponent",
 			arity: 2,
 			fingerprint: "877c7cb4",
-			versions: Object.freeze(["1.7.0"]),
+			versions: Object.freeze(["1.7.0", "1.8.0"]),
 		}),
 	]),
 	// InteractiveMode.handleEvent — the highest-drift surface in the registry:
@@ -805,6 +834,8 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 		}),
 		Object.freeze({ name: "handleEvent", arity: 1, fingerprint: "e4a121b0", versions: Object.freeze(["1.7.0"]) }),
 		Object.freeze({ name: "handleEvent", arity: 1, fingerprint: "3d143a76", versions: Object.freeze(["1.7.0"]) }),
+		Object.freeze({ name: "handleEvent", arity: 1, fingerprint: "6f3d8c61", versions: Object.freeze(["1.8.0"]) }),
+		Object.freeze({ name: "handleEvent", arity: 1, fingerprint: "e23c89aa", versions: Object.freeze(["1.8.0"]) }),
 	]),
 });
 

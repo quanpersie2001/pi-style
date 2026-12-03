@@ -14,7 +14,9 @@ import {
 	beginAgentRun,
 	finishAgentRun,
 	getTurnEntry,
+	isNativeTurnMember,
 	noteTurnMemberElapsed,
+	noteTurnMemberPresentation,
 	rebuildTurnRegistryFromEntries,
 	registerTurnFromMessage,
 	resetTurnRegistry,
@@ -64,6 +66,24 @@ function completedRun(
 	if (!run) throw new Error("expected a completed run");
 	return run;
 }
+
+describe("native fallback participation", () => {
+	it("keeps fallback markers only for the active branch and clears them on reset", () => {
+		noteTurnMemberPresentation("native", false);
+		noteTurnMemberPresentation("other-branch", false);
+		rebuildTurnRegistryFromEntries([entry(message([toolCall("native", "mcp")], "stop")), toolResultEntry("native")]);
+		expect(isNativeTurnMember("native")).toBe(true);
+		expect(isNativeTurnMember("other-branch")).toBe(false);
+		noteTurnMemberPresentation("native", true);
+		expect(isNativeTurnMember("native")).toBe(false);
+		noteTurnMemberPresentation("native", false);
+		resetTurnRegistry();
+		expect(isNativeTurnMember("native")).toBe(false);
+		noteTurnMemberPresentation("native", false);
+		rebuildTurnRegistryFromEntries(undefined);
+		expect(isNativeTurnMember("native")).toBe(false);
+	});
+});
 
 describe("registerTurnFromMessage + finishAgentRun (live path)", () => {
 	it("groups tool batches of one run and marks it ended when complete", () => {

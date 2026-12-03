@@ -83,12 +83,9 @@ describe("public built-in renderer adapter", () => {
 		expect(downstream.execute).not.toHaveBeenCalled();
 	});
 
-	it("unknown and self-shell ownership delegates next exactly once", () => {
+	it("unknown default-shell ownership delegates next exactly once", () => {
 		const route = createPublicToolRenderers();
-		for (const [name, downstream] of [
-			["custom", { renderCall: child }],
-			["read", { renderShell: "self", renderCall: child }],
-		] as const) {
+		for (const [name, downstream] of [["custom", { renderCall: child }]] as const) {
 			const next = vi.fn(() => downstream);
 			expect(route.resolver(name, next)).toBe(downstream);
 			expect(next).toHaveBeenCalledOnce();
@@ -107,46 +104,62 @@ describe("public built-in renderer adapter", () => {
 		expect(dispatch).not.toHaveBeenCalled();
 	});
 
-	it("public owns exactly one visual dispatch; native/compact states and call/result children never mix", () => {
-		const route = createPublicToolRenderers();
-		const nativeCall = vi.fn(child);
-		const nativeResult = vi.fn(child);
-		const selected = route.resolver("read", () => ({
-			renderCall: nativeCall,
-			renderResult: nativeResult,
-		})) as ToolRenderers;
-		const ctx = context();
-		const output = { content: [], details: {} };
-		const options = { expanded: false, isPartial: false };
-		const nativeChild = selected.renderCall?.(ctx.args, theme, ctx);
-		const nativeResultChild = selected.renderResult?.(output, options, theme, ctx);
-		const nativeState = nativeCall.mock.calls[0]?.[2]?.state;
-		const dispatch = vi.spyOn(boxed, "renderBoxedToolCall");
-		const owner = createToolDecorationOwner({ style: "compact-box" });
-		const contentBox = { paddingX: 1, paddingY: 1, setBgFn: vi.fn() };
-		const instance = { toolName: "read", contentBox, setExpanded: vi.fn() };
-		const call = owner.decorateToolRendererSelection("tool-call-renderer", () => selected.renderCall, instance, []) as (
-			...args: unknown[]
-		) => unknown;
-		route.configure(true);
-		const compactChild = call(ctx.args, theme, ctx);
-		expect(dispatch).toHaveBeenCalledOnce();
-		expect(nativeCall).toHaveBeenCalledOnce();
-		expect(contentBox.paddingY).toBe(0);
-		const compactState = dispatch.mock.calls[0]?.[3]?.state;
-		expect(compactState).not.toBe(nativeState);
-		route.configure(false);
-		call(ctx.args, theme, { ...ctx, lastComponent: compactChild });
-		selected.renderResult?.(output, options, theme, { ...ctx, lastComponent: compactChild });
-		expect(nativeCall.mock.calls.at(-1)?.[2]).toMatchObject({ state: nativeState, lastComponent: nativeChild });
-		expect(nativeResult.mock.calls.at(-1)?.[3]).toMatchObject({ state: nativeState, lastComponent: nativeResultChild });
-		expect(contentBox.paddingY).toBe(1);
-		route.configure(true);
-		call(ctx.args, theme, ctx);
-		expect(dispatch.mock.calls.at(-1)?.[3]?.state).toBe(compactState);
-		owner.dispose();
-		expect(contentBox.paddingY).toBe(1);
-	});
+	it.each([
+		["read", "default"],
+		["mcp", "self"],
+		["lookup_customer", "self"],
+		["crm/search", "self"],
+		["edit", "self"],
+	] as const)(
+		"%s/%s owns one dispatch and isolates native/compact state and call/result children",
+		(name, renderShell) => {
+			const route = createPublicToolRenderers();
+			const nativeCall = vi.fn(child);
+			const nativeResult = vi.fn(child);
+			const selected = route.resolver(name, () => ({
+				renderShell,
+				renderCall: nativeCall,
+				renderResult: nativeResult,
+			})) as ToolRenderers;
+			const ctx = context();
+			const output = { content: [], details: {} };
+			const options = { expanded: false, isPartial: false };
+			const nativeChild = selected.renderCall?.(ctx.args, theme, ctx);
+			const nativeResultChild = selected.renderResult?.(output, options, theme, ctx);
+			const nativeState = nativeCall.mock.calls[0]?.[2]?.state;
+			const dispatch = vi.spyOn(boxed, "renderBoxedToolCall");
+			const owner = createToolDecorationOwner({ style: "compact-box" });
+			const contentBox = { paddingX: 1, paddingY: 1, setBgFn: vi.fn() };
+			const instance = { toolName: name, contentBox, getRenderShell: () => renderShell, setExpanded: vi.fn() };
+			const call = owner.decorateToolRendererSelection(
+				"tool-call-renderer",
+				() => selected.renderCall,
+				instance,
+				[],
+			) as (...args: unknown[]) => unknown;
+			route.configure(true);
+			const compactChild = call(ctx.args, theme, ctx);
+			expect(dispatch).toHaveBeenCalledOnce();
+			expect(nativeCall).toHaveBeenCalledOnce();
+			expect(contentBox.paddingY).toBe(renderShell === "self" ? 1 : 0);
+			const compactState = dispatch.mock.calls[0]?.[3]?.state;
+			expect(compactState).not.toBe(nativeState);
+			route.configure(false);
+			call(ctx.args, theme, { ...ctx, lastComponent: compactChild });
+			selected.renderResult?.(output, options, theme, { ...ctx, lastComponent: compactChild });
+			expect(nativeCall.mock.calls.at(-1)?.[2]).toMatchObject({ state: nativeState, lastComponent: nativeChild });
+			expect(nativeResult.mock.calls.at(-1)?.[3]).toMatchObject({
+				state: nativeState,
+				lastComponent: nativeResultChild,
+			});
+			expect(contentBox.paddingY).toBe(1);
+			route.configure(true);
+			call(ctx.args, theme, ctx);
+			expect(dispatch.mock.calls.at(-1)?.[3]?.state).toBe(compactState);
+			owner.dispose();
+			expect(contentBox.paddingY).toBe(1);
+		},
+	);
 
 	it("only bridged native-mode row contexts own invalidation, never unbridged same-ID consumers", () => {
 		const route = createPublicToolRenderers();
@@ -202,6 +215,38 @@ describe("public built-in renderer adapter", () => {
 		route.clear();
 		expect(boxes.map((box) => box.paddingY)).toEqual([1, 1]);
 		owner.dispose();
+	});
+
+	it.each(["mcp", "lookup_customer", "crm/search", "edit"])(
+		"returns the entire incomplete self-shell %s definition unchanged",
+		(name) => {
+			const route = createPublicToolRenderers();
+			for (const enabled of [false, true]) {
+				route.configure(enabled);
+				for (const callbacks of [
+					{ renderCall: child },
+					{ renderResult: child },
+					{ renderCall: child, renderResult: null },
+					{ renderCall: null, renderResult: child },
+				]) {
+					const downstream = Object.freeze({ renderShell: "self", ...callbacks }) as unknown as ToolRenderers;
+					const next = vi.fn(() => downstream);
+					expect(route.resolver(name, next)).toBe(downstream);
+					expect(next).toHaveBeenCalledOnce();
+					expect(publicToolRendererBridge(downstream.renderCall)).toBeUndefined();
+					expect(publicToolRendererBridge(downstream.renderResult)).toBeUndefined();
+				}
+			}
+		},
+	);
+
+	it("unrecognized renderShell stays exact and cannot claim a bridge", () => {
+		const route = createPublicToolRenderers();
+		const downstream = { renderShell: "future", renderCall: child } as unknown as ToolRenderers;
+		for (const name of ["edit", "mcp"]) {
+			expect(route.resolver(name, () => downstream)).toBe(downstream);
+			expect(publicToolRendererBridge(downstream.renderCall)).toBeUndefined();
+		}
 	});
 
 	it("bash returns the exact downstream definition and callbacks in every policy mode", () => {

@@ -9,6 +9,7 @@ import {
 	renderBoxedToolCall as standaloneCall,
 	renderBoxedToolResult as standaloneResult,
 } from "../../shared/box.js";
+import { EMPTY_BATCH_COMPONENT } from "./boxed/batch.js";
 import { renderBoxedToolCall, renderBoxedToolResult } from "./boxed/index.js";
 import { getToolsRenderConfig } from "./boxed/session-config.js";
 import { toolExpandHint, withToolOutputPad } from "./boxed/shared.js";
@@ -24,11 +25,16 @@ type Bridge = {
 	invoke(receiver: unknown, args: unknown[], boxed: boolean, restoreShell: () => void): unknown;
 };
 const bridges = new WeakMap<object, Bridge>();
-const detachedCallbacks = new WeakSet<object>();
+const ownedCallbacks = new WeakSet<object>();
 
-/** Identity certificate, not a tool-name or self-shell exemption. */
-export function isDetachedToolRenderer(callback: unknown): boolean {
-	return typeof callback === "function" && detachedCallbacks.has(callback);
+/** Exact pi-style callbacks already own their compact framing. */
+export function ownToolRenderers<T extends ToolRenderers>(renderers: T): T {
+	for (const callback of [renderers.renderCall, renderers.renderResult]) if (callback) ownedCallbacks.add(callback);
+	return renderers;
+}
+
+export function isOwnedToolRenderer(callback: unknown): boolean {
+	return typeof callback === "function" && ownedCallbacks.has(callback);
 }
 
 /** Strip untrusted terminal commands before theme styling, retaining LF/tab. */
@@ -50,8 +56,9 @@ export function publicToolRendererBridge(callback: unknown): Bridge | undefined 
 	return typeof callback === "function" ? bridges.get(callback) : undefined;
 }
 
-/** Default-shell override deliberately matches the legacy compact policy, including
- * extension callbacks using built-in names. No execution definitions are touched. */
+/** Preserve shell selection and execution definitions. Self shells have no public
+ * MCP ownership signal, so adapt all names except exact pi-style-owned callbacks.
+ * Both callbacks are required: native fallback halves cannot share boxed framing. */
 export function createPublicToolRenderers() {
 	compact = false;
 	const caches = new WeakMap<
@@ -61,11 +68,19 @@ export function createPublicToolRenderers() {
 	const resolver: ToolRendererResolver = (name, next) => {
 		const downstream = next();
 		if (
-			!BUILT_INS.has(name) ||
 			!downstream ||
-			(downstream.renderShell !== undefined && downstream.renderShell !== "default")
+			name === "bash" ||
+			(downstream.renderShell !== undefined &&
+				downstream.renderShell !== "default" &&
+				downstream.renderShell !== "self") ||
+			(!BUILT_INS.has(name) && downstream.renderShell !== "self") ||
+			(downstream.renderShell === "self" &&
+				(typeof downstream.renderCall !== "function" || typeof downstream.renderResult !== "function")) ||
+			isOwnedToolRenderer(downstream.renderCall) ||
+			isOwnedToolRenderer(downstream.renderResult)
 		)
 			return downstream;
+		const self = downstream.renderShell === "self";
 		let bridgeDepth = 0;
 		const contextFor = (ctx: Context, slot: "call" | "result") => {
 			let cache = caches.get(ctx.state);
@@ -86,13 +101,15 @@ export function createPublicToolRenderers() {
 				},
 			};
 		};
+		const padded = (component: ReturnType<Callback>, ctx: Context) =>
+			self && component !== EMPTY_BATCH_COMPONENT ? withToolOutputPad(component, ctx) : component;
 		const renderCall: Callback = (args, theme, ctx) => {
 			if (!ctx?.state || typeof ctx.state !== "object")
 				return downstream.renderCall?.(args, theme, ctx) as ReturnType<Callback>;
 			const { boxed, context, save } = contextFor(ctx, "call");
 			return save(
 				boxed
-					? renderBoxedToolCall(name, args as Record<string, unknown>, theme as never, context as never)
+					? padded(renderBoxedToolCall(name, args as Record<string, unknown>, theme as never, context as never), ctx)
 					: downstream.renderCall?.(args, theme, context),
 			);
 		};
@@ -102,7 +119,7 @@ export function createPublicToolRenderers() {
 			const { boxed, context, save } = contextFor(ctx, "result");
 			return save(
 				boxed
-					? renderBoxedToolResult(name, result, options, theme as never, context as never)
+					? padded(renderBoxedToolResult(name, result, options, theme as never, context as never), ctx)
 					: downstream.renderResult?.(result, options, theme, context),
 			);
 		};
@@ -124,7 +141,7 @@ export function createPublicToolRenderers() {
 			});
 		return {
 			...downstream,
-			renderShell: "default",
+			renderShell: downstream.renderShell ?? "default",
 			...(downstream.renderCall ? { renderCall } : {}),
 			...(downstream.renderResult ? { renderResult } : {}),
 		};
@@ -204,6 +221,5 @@ export function detachedToolRenderers(name: string): ToolRenderers | undefined {
 			);
 		},
 	};
-	for (const callback of [renderers.renderCall, renderers.renderResult]) if (callback) detachedCallbacks.add(callback);
-	return renderers;
+	return ownToolRenderers(renderers);
 }

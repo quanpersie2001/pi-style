@@ -207,7 +207,7 @@ describe("recorded identity registry vs real pi artifacts", () => {
 					const nativeAssistantLines = assistant.render(78);
 					const nativeSnapshot = [...nativeAssistantLines];
 					// 1.6 caches native output: decorators must accept shared, readonly lines.
-					if (["1.6.0", "1.7.0"].includes(version)) {
+					if (["1.6.0", "1.7.0", "1.8.0"].includes(version)) {
 						expect(assistant.render(78)).toBe(nativeAssistantLines);
 						Object.freeze(nativeAssistantLines);
 					}
@@ -252,7 +252,7 @@ describe("recorded identity registry vs real pi artifacts", () => {
 					expect(customLines).toContain("mcp_tool");
 					expect(customLines).toContain("renderer:body");
 					expect(seenRendererOptions[0]).toMatchObject({ expanded: false, outputPad: 1 });
-					if (["1.5.0", "1.5.2", "1.6.0", "1.7.0"].includes(version)) {
+					if (["1.5.0", "1.5.2", "1.6.0", "1.7.0", "1.8.0"].includes(version)) {
 						expect(seenRendererOptions[0]).toMatchObject({
 							keyText: expect.any(Function),
 							keyHint: expect.any(Function),

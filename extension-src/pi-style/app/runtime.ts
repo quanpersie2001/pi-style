@@ -52,6 +52,12 @@ export interface PiStyleRuntime {
 	dispose(): void;
 }
 
+/** Public session cursor is constant-time; aggregation is only called outside render. */
+export interface SessionUsageProvider {
+	getLeafId(): string | null;
+	getUsage(): StatusSnapshot["usage"];
+}
+
 export interface RuntimeHost {
 	readonly mode: ExtensionContext["mode"];
 	readonly hasUI: boolean;
@@ -64,6 +70,7 @@ export interface RuntimeHost {
 	readonly provider?: string;
 	readonly requestRender?: () => void;
 	readonly resources?: StartupResources;
+	readonly sessionUsage?: SessionUsageProvider;
 	readonly extensionStatusProvider?: () => readonly import("../domain/status.js").ExtensionStatus[] | undefined;
 	readonly gitRunner?: GitCommandRunner;
 	getContextUsage?:
@@ -276,13 +283,30 @@ export function createPiStyleRuntime(
 		startup = undefined;
 		installationState = { ...installationState, startup: "disabled" };
 	};
+	let usageLeaf: string | null | undefined;
+	let usageRefreshPending = false;
+	const observeSessionUsage = () => {
+		if (disposed || !currentConfig.enabled || !currentConfig.statusLine.enabled || !host.sessionUsage) return;
+		if (host.sessionUsage.getLeafId() === usageLeaf || usageRefreshPending) return;
+		usageRefreshPending = true;
+		queueMicrotask(() => {
+			usageRefreshPending = false;
+			if (disposed || !currentConfig.enabled || !currentConfig.statusLine.enabled || !host.sessionUsage) return;
+			const leaf = host.sessionUsage.getLeafId();
+			if (leaf === usageLeaf) return;
+			usageLeaf = leaf;
+			// The native appendUsage redraw is the signal, not a public extension event.
+			// Both status rows share this observer; only new cursors aggregate entries.
+			if (updateSnapshot(withSnapshotPatch({ usage: host.sessionUsage.getUsage() }))) requestRender();
+		});
+	};
 	const syncThemeRefresh = () => {
 		if (!host.hasUI || host.mode !== "tui" || !host.ui || !currentConfig.enabled) {
 			disposeFeature("theme refresh", themeRefresh?.dispose);
 			themeRefresh = undefined;
 		} else if (!themeRefresh) {
 			try {
-				themeRefresh = installThemeRefresh(host.ui);
+				themeRefresh = installThemeRefresh(host.ui, observeSessionUsage);
 			} catch {
 				host.ui.notify?.("pi-style theme refresh unavailable", "warning");
 			}

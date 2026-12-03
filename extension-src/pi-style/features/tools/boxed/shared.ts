@@ -62,11 +62,20 @@ export function toolExpandHint(context: Partial<KeybindingHints>, description = 
 export function withToolOutputPad(component: Component, context: { outputPad?: number }): Component {
 	const raw = context.outputPad;
 	if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) return component;
+	const paddingFor = (width: number) => Math.min(Math.floor(raw), Math.max(0, Math.floor((width - 1) / 2)));
 	return {
 		invalidate: () => component.invalidate(),
+		handleMouse(event) {
+			if (event.width <= 0 || event.y < 0 || event.y >= event.height) return undefined;
+			const pad = paddingFor(event.width);
+			const inner = event.width - 2 * pad;
+			const x = event.x - pad;
+			if (x < 0 || x >= inner) return undefined;
+			return component.handleMouse?.({ ...event, x, width: inner });
+		},
 		render(width) {
 			if (width <= 0) return [];
-			const pad = Math.min(Math.floor(raw), Math.max(0, Math.floor((width - 1) / 2)));
+			const pad = paddingFor(width);
 			const inner = width - 2 * pad;
 			return component
 				.render(inner)

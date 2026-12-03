@@ -35,6 +35,7 @@ import { createConfigSourceAdapter, readSessionAuthorization } from "./config-se
 import { registerDetachedEditor } from "./detached-editor.js";
 import { createImagePreviewRuntime } from "./image-preview-runtime.js";
 import { buildOperationalState } from "./operational-state.js";
+import { usageFromSession } from "./session-usage.js";
 import { collectToolDetails } from "./startup-resources.js";
 import { registerPublicToolRenderers } from "./tool-renderers.js";
 
@@ -340,6 +341,14 @@ export function createPiStyleSessionCoordinator(pi: ExtensionAPI, hooks: Compati
 						: {}),
 					...(ctx.thinkingLevel ? { thinkingLevel: ctx.thinkingLevel } : {}),
 					getContextUsage: ctx.getContextUsage,
+					...(typeof ctx.sessionManager.getLeafId === "function"
+						? {
+								sessionUsage: {
+									getLeafId: () => ctx.sessionManager.getLeafId(),
+									getUsage: () => usageFromSession(ctx.sessionManager),
+								},
+							}
+						: {}),
 					projectTrusted: ctx.isProjectTrusted(),
 					gitRunner,
 				},

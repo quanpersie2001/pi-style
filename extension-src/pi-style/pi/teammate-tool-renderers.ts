@@ -3,6 +3,7 @@ import type { Component } from "@earendil-works/pi-tui";
 import { renderBoxedToolCall, renderBoxedToolResult } from "../features/tools/boxed/index.js";
 import { type BoxedToolContext, type BoxedToolResult, withToolOutputPad } from "../features/tools/boxed/shared.js";
 import { TEAM_TOOL_NAMES } from "../features/tools/boxed/teams.js";
+import { ownToolRenderers } from "../features/tools/public-renderers.js";
 import type { BoxTheme } from "../shared/box.js";
 
 /** Pi 0.85 (the package's local development peer) does not expose this API;
@@ -78,7 +79,7 @@ function boxedContext(context: unknown): BoxedToolContext | undefined {
 export function registerTeammateToolRenderers(pi: ExtensionAPI): void {
 	(pi as ExtensionAPI & PublicToolRendererHost).registerToolRenderer?.((name, next) => {
 		if (!TEAM_TOOL_NAMES.has(name)) return next();
-		return {
+		return ownToolRenderers({
 			renderShell: "self",
 			// Pi 1.2 types the callback inputs as `Static<TParams>` (concretely
 			// `unknown`) and `ToolRenderContext<TState, Static<TParams>>`; hosts
@@ -95,6 +96,6 @@ export function registerTeammateToolRenderers(pi: ExtensionAPI): void {
 					? withToolOutputPad(renderBoxedToolResult(name, result, options, theme, boxed), boxed)
 					: EMPTY_RENDER;
 			},
-		};
+		});
 	});
 }

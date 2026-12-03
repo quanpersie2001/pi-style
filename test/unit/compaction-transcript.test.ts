@@ -248,6 +248,8 @@ describe("native artifact compaction contract", () => {
 		await decorateCompactionTranscript(host.InteractiveMode.prototype.handleEvent, mode, [{ type: "agent_settled" }]);
 		expect(mode.flushPendingBashComponents).toHaveBeenCalledTimes(1);
 		const { piRuntimeVersion } = await import("../helpers/pi-runtime.js");
-		if (piRuntimeVersion === "1.7.0") expect(mode.programResume.reportIfNone).toHaveBeenCalledTimes(1);
+		if (piRuntimeVersion === "1.7.0" || piRuntimeVersion === "1.8.0") {
+			expect(mode.programResume.reportIfNone).toHaveBeenCalledTimes(1);
+		}
 	});
 });

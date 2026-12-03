@@ -230,22 +230,391 @@ for (const entry of ["dist/index.js", "dist/bundle/index.js"]) {
 			}
 		});
 
-		it("six eligible default-shell names resolve publicly; native self shells and bash remain legacy", async () => {
+		it("six built-in names resolve publicly preserving native shells; bash remains legacy", async () => {
 			const h = await setup();
 			await h.start();
 			try {
 				for (const name of ["read", "write", "edit", "grep", "find", "ls"] as const) {
 					const downstream = h.native[name];
-					// Pi 1.5.2's edit definition owns a self shell. Keep that native
-					// selection unchanged; also exercise its public callbacks when a
-					// downstream resolver explicitly selects the eligible default shell.
-					if (downstream.renderShell === "self") expect(h.resolve(name)).toBe(downstream);
-					const selected = h.resolve(name, { ...downstream, renderShell: "default" });
-					expect(selected.renderShell).toBe("default");
+					const selected = h.resolve(name);
+					expect(selected.renderShell).toBe(downstream.renderShell ?? "default");
 					expect(publicToolRendererBridge(selected.renderCall), name).toBeDefined();
 					expect(publicToolRendererBridge(selected.renderResult), name).toBeDefined();
 				}
 				expect(h.resolve("bash")).toBe(h.native.bash);
+			} finally {
+				await h.restore();
+			}
+		});
+
+		it.each(["mcp", "lookup_customer", "crm/search", "edit"])(
+			"restores compact self-shell %s without changing execution, shell, or padding ownership",
+			async (name) => {
+				const h = await setup();
+				await h.start();
+				try {
+					const nativeCall = vi.fn((_args, _theme, ctx) => {
+						ctx.state.native = true;
+						return { render: () => ["adapter call"], invalidate() {} };
+					});
+					const nativeResult = vi.fn(() => ({ render: () => ["adapter result"], invalidate() {} }));
+					const downstream =
+						name === "edit"
+							? h.native.edit
+							: Object.freeze({
+									renderShell: "self",
+									renderCall: nativeCall,
+									renderResult: nativeResult,
+									execute: vi.fn(),
+									parameters: Object.freeze({ type: "object" }),
+									description: "MCP adapter",
+								});
+					const selected = h.resolve(name, downstream);
+					expect(selected.renderShell).toBe("self");
+					for (const key of ["execute", "parameters", "description"]) {
+						expect(selected[key]).toBe(downstream[key]);
+					}
+					const args =
+						name === "edit" ? { path: "fixture.ts", oldText: "before", newText: "after" } : { query: "fixture" };
+					const tool = new h.pi.ToolExecutionComponent(
+						name,
+						`self-${name}`,
+						args,
+						{ outputPad: 2 },
+						selected,
+						{ requestRender() {} },
+						"/fake",
+					);
+					const dormantBox = { x: tool.contentBox.paddingX, y: tool.contentBox.paddingY };
+					expect(typeof tool.selfRenderContainer.setPaddingX).toBe("undefined");
+					tool.markExecutionStarted();
+					tool.updateResult({ ...result, details: { diff: "-before\n+after" } });
+					const compact = () => tool.render(80).map(stripAnsi);
+					expect(compact().filter((line) => line.includes("╭"))).toHaveLength(1);
+					expect(compact().find((line) => line.includes("╭"))).toMatch(/^ {2}╭/);
+					expect(compact().join("\n")).toContain(name === "edit" ? "after" : "fixture output");
+					for (const width of [1, 2, 8, 20, 80]) {
+						const { visibleWidth } = await import("@earendil-works/pi-tui");
+						for (const line of tool.render(width)) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+					}
+					expect(args).toEqual(
+						name === "edit" ? { path: "fixture.ts", oldText: "before", newText: "after" } : { query: "fixture" },
+					);
+					for (const enabled of [false, true, false, true]) {
+						await h.set("tools.enabled", String(enabled));
+						const baseline = new h.pi.ToolExecutionComponent(
+							name,
+							"baseline",
+							args,
+							{ outputPad: 2 },
+							downstream,
+							{ requestRender() {} },
+							"/fake",
+						);
+						baseline.markExecutionStarted();
+						baseline.updateResult({ ...result, details: { diff: "-before\n+after" } });
+						if (enabled) expect(compact().find((line) => line.includes("╭"))).toMatch(/^ {2}╭/);
+						else expect(tool.render(80)).toEqual(baseline.render(80));
+						expect(tool.toolDefinition).toBe(selected);
+						expect(tool.getRenderShell()).toBe("self");
+					}
+					tool.setExpanded(true);
+					expect(tool.expanded).toBe(true);
+					tool.setExpanded(false);
+					tool.updateResult({ ...result, isError: true });
+					expect(compact().join("\n")).toContain("fixture output");
+					expect(tool.contentBox.paddingX).toBe(dormantBox.x);
+					expect(tool.contentBox.paddingY).toBe(dormantBox.y);
+					expect(h.host.registeredTools).toEqual([]);
+					if (name !== "edit") expect(downstream.execute).not.toHaveBeenCalled();
+				} finally {
+					await h.restore();
+				}
+			},
+		);
+
+		it("self-shell turn collapse emits no member spacer rows and reopens through native expansion", async () => {
+			const h = await setup();
+			await h.start();
+			try {
+				await h.set("tools.collapseMutatingTools", "true");
+				const members = ["mcp", "lookup_customer", "edit"].map((name, i) => ({
+					name,
+					id: `self-turn-${i}`,
+					arguments: { path: "fixture.ts", query: "fixture", oldText: "a", newText: "b" },
+				}));
+				const tools = members.map((member) => {
+					const downstream =
+						member.name === "edit"
+							? h.native.edit
+							: {
+									renderShell: "self",
+									renderCall: () => ({ render: () => ["native"], invalidate() {} }),
+									renderResult: () => ({ render: () => ["native result"], invalidate() {} }),
+								};
+					const tool = new h.pi.ToolExecutionComponent(
+						member.name,
+						member.id,
+						member.arguments,
+						{ outputPad: 2 },
+						h.resolve(member.name, downstream),
+						{ requestRender() {} },
+						"/fake",
+					);
+					tool.markExecutionStarted();
+					tool.updateResult(result, true);
+					expect(visible([tool]).join("\n")).toContain("╭");
+					tool.updateResult(result);
+					return tool;
+				});
+				turns.registerTurnFromMessage(
+					{
+						role: "assistant",
+						content: members.map((m) => ({ type: "toolCall", ...m })),
+						stopReason: "toolUse",
+						timestamp: 1,
+					} as never,
+					members.map((m) => ({ toolCallId: m.id, ...result })),
+				);
+				const run = turns.finishAgentRun();
+				if (!run) throw new Error("missing self-shell turn");
+				turns.invalidateTurnMembers(run);
+				expect(visible(tools)).toHaveLength(1);
+				for (const member of tools.slice(1)) expect(member.render(80)).toEqual([]);
+				const clickSummary = () => {
+					const lines = tools[0].render(80);
+					expect(
+						tools[0].handleMouse({
+							type: "click",
+							button: "left",
+							x: 2,
+							y: 1,
+							width: 80,
+							height: lines.length,
+							screenX: 2,
+							screenY: 1,
+							shift: false,
+							alt: false,
+							ctrl: false,
+						}),
+					).toMatchObject({ handled: true });
+				};
+				clickSummary();
+				for (const member of members) expect(turns.getTurnEntry(member.id)?.turn.forcedOpen).toBe(true);
+				expect(tools.every((tool) => tool.expanded)).toBe(true);
+				for (const tool of tools) expect(visible([tool]).join("\n")).toContain("fixture output");
+				clickSummary();
+				for (const member of members) expect(turns.getTurnEntry(member.id)?.turn.forcedOpen).toBe(false);
+				expect(tools.every((tool) => !tool.expanded)).toBe(true);
+				expect(visible(tools)).toHaveLength(1);
+				for (const member of tools.slice(1)) expect(member.render(80)).toEqual([]);
+				for (const tool of tools) tool.setExpanded(true);
+				expect(visible(tools).join("\n")).toContain("fixture output");
+				for (const tool of tools) tool.setExpanded(false);
+				expect(visible(tools)).toHaveLength(1);
+				for (const member of tools.slice(1)) expect(member.render(80)).toEqual([]);
+			} finally {
+				await h.restore();
+			}
+		});
+
+		it.each(
+			(["renderCall", "renderResult"] as const).flatMap((slot) =>
+				[false, true].map((restored) => ({ slot, restored })),
+			),
+		)(
+			"keeps a reachable mixed-turn disclosure with native-only $slot (restored=$restored)",
+			async ({ slot, restored }) => {
+				const h = await setup();
+				await h.start();
+				try {
+					const calls = [
+						{ id: "native-first", name: "native_only", arguments: {} },
+						{ id: "boxed-second", name: "mcp", arguments: {} },
+					];
+					const finalize = () => {
+						turns.registerTurnFromMessage(
+							{
+								role: "assistant",
+								content: calls.map((call) => ({ type: "toolCall", ...call })),
+								stopReason: "toolUse",
+								timestamp: 1,
+							} as never,
+							calls.map((call) => ({ toolCallId: call.id, ...result })),
+						);
+						const run = turns.finishAgentRun();
+						if (!run) throw new Error("missing mixed turn");
+						return run;
+					};
+					// On resume the registry exists before components. Construct the
+					// boxed sibling first to exercise late native-leader detection too.
+					let run = restored ? finalize() : undefined;
+					const constructionOrder = restored ? [...calls].reverse() : calls;
+					const constructed = constructionOrder.map((call) => {
+						const callback = () => ({ render: () => ["native callback"], invalidate() {} });
+						const downstream =
+							call.name === "native_only"
+								? { renderShell: "self", [slot]: callback }
+								: { renderShell: "self", renderCall: callback, renderResult: callback };
+						const tool = new h.pi.ToolExecutionComponent(
+							call.name,
+							call.id,
+							call.arguments,
+							{ outputPad: 2 },
+							h.resolve(call.name, downstream),
+							{ requestRender() {} },
+							"/fake",
+						);
+						tool.markExecutionStarted();
+						tool.updateResult(result);
+						return tool;
+					});
+					const tools = restored ? constructed.reverse() : constructed;
+					run ??= finalize();
+					if (!restored) turns.invalidateTurnMembers(run);
+					expect(visible([tools[0]]).join("\n")).toContain("native callback");
+					const summary = tools[1].render(80).map(stripAnsi);
+					expect(summary.join("\n")).toContain("used 1 mcp");
+					expect(summary.join("\n")).not.toContain("native_only");
+					expect(
+						tools[1].handleMouse({
+							type: "click",
+							button: "left",
+							x: 2,
+							y: 1,
+							width: 80,
+							height: summary.length,
+							screenX: 2,
+							screenY: 1,
+							shift: false,
+							alt: false,
+							ctrl: false,
+						}),
+					).toMatchObject({ handled: true });
+					expect(visible([tools[1]]).join("\n")).toContain("fixture output");
+					tools[1].setExpanded(false);
+					expect(run.forcedOpen).toBe(false);
+					expect(visible([tools[1]]).join("\n")).toContain("used 1 mcp");
+				} finally {
+					await h.restore();
+				}
+			},
+		);
+
+		it.each(["renderCall", "renderResult"] as const)(
+			"incomplete self-shell %s stays entirely native through toggles and turn completion",
+			async (slot) => {
+				const h = await setup();
+				await h.start();
+				try {
+					const downstream = Object.freeze({
+						renderShell: "self",
+						[slot]: () => ({ render: () => [`native ${slot}`], invalidate() {} }),
+					});
+					const selected = h.resolve("mcp", downstream);
+					expect(selected).toBe(downstream);
+					expect(publicToolRendererBridge(selected[slot])).toBeUndefined();
+					const make = (id: string, definition: unknown) => {
+						const tool = new h.pi.ToolExecutionComponent(
+							"mcp",
+							id,
+							{ query: "fixture" },
+							{},
+							definition,
+							{ requestRender() {} },
+							"/fake",
+						);
+						tool.markExecutionStarted();
+						tool.updateResult(result);
+						return tool;
+					};
+					const tool = make("incomplete", selected);
+					const baseline = make("incomplete-native", downstream);
+					turns.registerTurnFromMessage(
+						{
+							role: "assistant",
+							content: [{ type: "toolCall", name: "mcp", id: "incomplete", arguments: { query: "fixture" } }],
+							stopReason: "toolUse",
+							timestamp: 1,
+						} as never,
+						[{ toolCallId: "incomplete", ...result }],
+					);
+					const run = turns.finishAgentRun();
+					if (!run) throw new Error("missing incomplete self-shell turn");
+					turns.invalidateTurnMembers(run);
+					for (const enabled of [false, true, false, true]) {
+						await h.set("tools.enabled", String(enabled));
+						for (const expanded of [false, true, false]) {
+							tool.setExpanded(expanded);
+							baseline.setExpanded(expanded);
+							expect(tool.render(80)).toEqual(baseline.render(80));
+							const output = visible([tool]).join("\n");
+							expect(output).toContain(`native ${slot}`);
+							expect(output).not.toContain("╭");
+							expect(output).not.toContain("╰");
+						}
+					}
+					expect(run.forcedOpen).toBe(false);
+				} finally {
+					await h.restore();
+				}
+			},
+		);
+
+		it.each(["renderCall", "renderResult"] as const)(
+			"default-shell legacy fallback still boxes both halves with only %s",
+			async (slot) => {
+				const h = await setup();
+				await h.start();
+				try {
+					const selected = h.resolve("edit", {
+						renderShell: "default",
+						[slot]: () => ({ render: () => ["native half"], invalidate() {} }),
+					});
+					expect(publicToolRendererBridge(selected[slot])).toBeDefined();
+					const tool = new h.pi.ToolExecutionComponent(
+						"edit",
+						"default-incomplete",
+						{ path: "fixture.ts" },
+						{},
+						selected,
+						{ requestRender() {} },
+						"/fake",
+					);
+					tool.updateResult(result);
+					const output = visible([tool]).join("\n");
+					expect(output).toContain("╭");
+					expect(output).toContain("╰");
+					expect(output).toContain("fixture output");
+					expect(output).not.toContain("native half");
+				} finally {
+					await h.restore();
+				}
+			},
+		);
+
+		it("keeps exact teammate self-shell callbacks outside Main decoration", async () => {
+			const h = await setup();
+			await h.start();
+			try {
+				const selected = h.resolve("send_message");
+				expect(publicToolRendererBridge(selected.renderCall)).toBeUndefined();
+				const tool = new h.pi.ToolExecutionComponent(
+					"send_message",
+					"team-self",
+					{ target: "lead", message: "hello" },
+					{ outputPad: 2 },
+					selected,
+					{ requestRender() {} },
+					"/fake",
+				);
+				expect(tool.getCallRenderer()).toBe(selected.renderCall);
+				expect(tool.getResultRenderer()).toBe(selected.renderResult);
+				const lines = tool.render(80).map(stripAnsi);
+				expect(lines.filter((line) => line.trim())).toHaveLength(1);
+				expect(lines[1]).toMatch(/^ {2}[^ ]/);
+				expect(lines.join("\n")).toContain("Message to");
+				expect(lines.join("\n")).not.toContain("╭");
 			} finally {
 				await h.restore();
 			}
@@ -365,7 +734,7 @@ for (const entry of ["dist/index.js", "dist/bundle/index.js"]) {
 			}
 		});
 
-		it("default-shell extension callbacks follow legacy override policy; self/unknown stay owned", async () => {
+		it("extension callbacks follow compact policy; unknown default shells stay owned", async () => {
 			const h = await setup();
 			await h.start();
 			try {
@@ -383,7 +752,8 @@ for (const entry of ["dist/index.js", "dist/bundle/index.js"]) {
 				);
 				expect(visible([tool]).join("\n")).toContain("Read");
 				const self = { ...custom, renderShell: "self" };
-				expect(h.resolve("read", self)).toBe(self);
+				expect(h.resolve("read", self).renderShell).toBe("self");
+				expect(publicToolRendererBridge(h.resolve("read", self).renderCall)).toBeDefined();
 				expect(h.resolve("unknown", custom)).toBe(custom);
 			} finally {
 				await h.restore();

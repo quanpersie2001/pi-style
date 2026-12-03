@@ -6,8 +6,9 @@ export const THEME_REFRESH_WIDGET_KEY = "pi-style.theme-refresh";
 /** Independent, zero-line invalidation hook. Chat invalidates before widgets,
  * so refresh extras here, then rebuild once with the refreshed extras revision.
  * Never mutate the host TUI: Pi supplies a forwarding reference that can swap
- * its backing renderer, and function reads do not have stable identity. */
-export function installThemeRefresh(ui: ExtensionUIContext): { dispose(): void } {
+ * its backing renderer, and function reads do not have stable identity.
+ * onRender may check a public cursor and queue work, but must not read entries or do I/O. */
+export function installThemeRefresh(ui: ExtensionUIContext, onRender?: () => void): { dispose(): void } {
 	let release: (() => void) | undefined;
 	ui.setWidget(
 		THEME_REFRESH_WIDGET_KEY,
@@ -22,7 +23,10 @@ export function installThemeRefresh(ui: ExtensionUIContext): { dispose(): void }
 			};
 			release = dispose;
 			return {
-				render: () => [],
+				render() {
+					if (active) onRender?.();
+					return [];
+				},
 				invalidate() {
 					if (!active) return;
 					setFullTheme(theme);

@@ -78,6 +78,7 @@ export interface AppHost {
 	readonly projectTrusted?: boolean;
 	readonly extensionStatusProvider?: () => readonly import("../domain/status.js").ExtensionStatus[] | undefined;
 	readonly gitRunner?: import("../domain/providers.js").GitCommandRunner;
+	readonly sessionUsage?: import("./runtime.js").SessionUsageProvider;
 }
 
 export interface PiStyleApp {
@@ -228,6 +229,7 @@ export function createPiStyleApp(
 				...(ctx.getContextUsage ? { getContextUsage: ctx.getContextUsage } : {}),
 				...(ctx.projectTrusted !== undefined ? { projectTrusted: ctx.projectTrusted } : {}),
 				...(ctx.gitRunner ? { gitRunner: ctx.gitRunner } : {}),
+				...(ctx.sessionUsage ? { sessionUsage: ctx.sessionUsage } : {}),
 				...(statusProvider ? { extensionStatusProvider: statusProvider } : {}),
 			});
 		},

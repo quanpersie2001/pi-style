@@ -120,6 +120,27 @@ interface TurnEntry {
 }
 
 const memberByCallId = new Map<string, TurnEntry>();
+// Native fallback rows cannot own or be hidden by a boxed disclosure.
+const nativeMembers = new Set<string>();
+
+export function isNativeTurnMember(toolCallId: string): boolean {
+	return nativeMembers.has(toolCallId);
+}
+
+export function noteTurnMemberPresentation(toolCallId: string, boxed: boolean): void {
+	const wasNative = nativeMembers.has(toolCallId);
+	if (boxed) nativeMembers.delete(toolCallId);
+	else {
+		nativeMembers.add(toolCallId);
+		expansionByCallId.delete(toolCallId);
+		invalidateByCallId.delete(toolCallId);
+	}
+	if (wasNative === nativeMembers.has(toolCallId)) return;
+	const turn = memberByCallId.get(toolCallId)?.turn;
+	// A restored/replaced row may reveal an unsupported shell after its siblings
+	// rendered. Re-elect their disclosure instead of leaving a stale hidden leader.
+	if (turn?.ended) invalidateTurnMembers(turn);
+}
 
 /** message → the turns its tool calls belong to. Lets the merged thought
  *  label (`◈ … · Called N tools`) toggle the run's tool blocks on click
@@ -145,6 +166,7 @@ export function noteTurnMemberExpansion(toolCallId: string, expansion: MemberExp
 		turn?.forcedOpen &&
 		!expansion.isExpanded() &&
 		turn.members.every((member) => {
+			if (isNativeTurnMember(member.toolCallId)) return true;
 			const control = expansionByCallId.get(member.toolCallId);
 			return control !== undefined && !control.isExpanded();
 		})
@@ -163,6 +185,7 @@ export function effectiveTurnExpansion(toolCallId: string, expanded: boolean): b
 
 function turnIsOpen(turn: TurnState): boolean {
 	return turn.members.some((member) => {
+		if (isNativeTurnMember(member.toolCallId)) return false;
 		const control = expansionByCallId.get(member.toolCallId);
 		return control ? control.isExpanded() : turn.forcedOpen;
 	});
@@ -228,6 +251,7 @@ const invalidateByCallId = new Map<string, () => void>();
 /** Reset all turn state (session start/shutdown). */
 export function resetTurnRegistry(): void {
 	memberByCallId.clear();
+	nativeMembers.clear();
 	invalidateByCallId.clear();
 	expansionByCallId.clear();
 	turnsByMessage = new WeakMap();
@@ -490,7 +514,10 @@ export function rebuildTurnRegistryFromEntries(entries: readonly TurnEntryLike[]
 	currentRun = undefined;
 	currentRunSegments = [];
 	resetSummaryBridge();
-	if (!Array.isArray(entries)) return;
+	if (!Array.isArray(entries)) {
+		nativeMembers.clear();
+		return;
+	}
 	const resultsById = new Map<string, RawMemberResult>();
 	const runs: Array<{
 		calls: ToolCallLike[];
@@ -539,6 +566,7 @@ export function rebuildTurnRegistryFromEntries(entries: readonly TurnEntryLike[]
 	// keep expansion/invalidation closures for tools outside the active branch.
 	for (const id of invalidateByCallId.keys()) if (!memberByCallId.has(id)) invalidateByCallId.delete(id);
 	for (const id of expansionByCallId.keys()) if (!memberByCallId.has(id)) expansionByCallId.delete(id);
+	for (const id of nativeMembers) if (!memberByCallId.has(id)) nativeMembers.delete(id);
 }
 
 /** Registry lookup for the render dispatcher. */
@@ -645,6 +673,7 @@ export function turnSummaryParts(turn: TurnState): TurnSummaryParts {
 	const collapseMutating = mutatingCollapses();
 	const readSeenPaths = new Set<string>();
 	for (const member of turn.members) {
+		if (isNativeTurnMember(member.toolCallId)) continue;
 		if (member.isError) {
 			failedCount++;
 			continue;
@@ -689,7 +718,7 @@ function formatTurnSummaryLine(theme: BoxTheme, turn: TurnState): string {
 		return theme.fg(
 			"dim",
 			mergedSummaryText(getToolsRenderConfig().mergedSummaryGlyph, 0, {
-				calls: turn.members.length,
+				calls: turn.members.filter((member) => !isNativeTurnMember(member.toolCallId)).length,
 				failed: summary.failedCount,
 				...(summary.diffStats ? { diff: summary.diffStats } : {}),
 			}),

@@ -2,8 +2,8 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import { EMPTY_BATCH_COMPONENT } from "./boxed/batch.js";
 import { renderBoxedToolCall as boxedCall, renderBoxedToolResult as boxedResult } from "./boxed/index.js";
 import { stopAllElapsedTickers } from "./boxed/session-config.js";
-import { noteTurnMemberExpansion } from "./boxed/turn-summary.js";
-import { isDetachedToolRenderer, publicToolRendererBridge } from "./public-renderers.js";
+import { noteTurnMemberExpansion, noteTurnMemberPresentation } from "./boxed/turn-summary.js";
+import { isOwnedToolRenderer, publicToolRendererBridge } from "./public-renderers.js";
 
 // Retained legacy selectors still render history between sessions, but must not
 // restart elapsed timers after shutdown (including incomplete historical calls).
@@ -503,15 +503,21 @@ export function createToolDecorationOwner(snapshot: Partial<ToolDecorationSnapsh
 		decorateToolRendererSelection(subtype: RendererSubtype, original: unknown, instance: object, args: unknown[]) {
 			if (typeof original !== "function") return undefined;
 			let renderer = Reflect.apply(original, instance, args);
-			// Exact public detached callbacks own a self shell and row-local state.
-			// Never feed them through Main's selector decoration or UI capture.
-			if (isDetachedToolRenderer(renderer) || selfShell(instance)) return renderer;
-			if (state.snapshot.style === "compact-box" && !toolContainer(instance)) {
-				note(state, `${subtype}-unsupported-layout`);
-				return renderer;
+			// Exact detached and teammate callbacks already own their framing.
+			// Never decorate them again or capture detached UI/state.
+			if (isOwnedToolRenderer(renderer)) return renderer;
+			const bridge = publicToolRendererBridge(renderer);
+			const supportedShell = () => !!toolContainer(instance) || (selfShell(instance) && !!bridge);
+			if (state.snapshot.style === "compact-box") {
+				const supported = supportedShell();
+				const toolCallId = ownData(instance, "toolCallId");
+				if (typeof toolCallId === "string") noteTurnMemberPresentation(toolCallId, supported);
+				if (!supported) {
+					note(state, `${subtype}-unsupported-layout`);
+					return renderer;
+				}
 			}
 			capturedToolUi = (instance as { ui?: { requestRender?: (force?: boolean) => void } }).ui ?? capturedToolUi;
-			const bridge = publicToolRendererBridge(renderer);
 			if (bridge) {
 				const selected = renderer;
 				renderer = function (this: unknown, ...rendererArgs: unknown[]) {
@@ -521,7 +527,7 @@ export function createToolDecorationOwner(snapshot: Partial<ToolDecorationSnapsh
 						restoreShell();
 						return Reflect.apply(selected, this, rendererArgs);
 					}
-					const boxed = state.snapshot.style === "compact-box" && bridge.active() && !!toolContainer(instance);
+					const boxed = state.snapshot.style === "compact-box" && bridge.active() && supportedShell();
 					if (boxed) noteNativeExpansion(instance, rendererArgs.at(-1));
 					else restoreShell();
 					const component = bridge.invoke(this, rendererArgs, boxed, restoreShell);

@@ -25,6 +25,7 @@ import {
 	emptyTurnResult,
 	getTurnEntry,
 	isMutatingTool,
+	isNativeTurnMember,
 	isTurnMemberExpanded,
 	noteTurnMemberElapsed,
 	noteTurnMemberRender,
@@ -92,6 +93,7 @@ function summaryLeaderId(turn: TurnState, keepExpandedOwner = false): string {
 	const eligible = (member: TurnState["members"][number]): boolean => {
 		return (
 			!TEAM_TOOL_NAMES.has(member.toolName) &&
+			!isNativeTurnMember(member.toolCallId) &&
 			(keepExpandedOwner || !isTurnMemberExpanded(member.toolCallId)) &&
 			(config.mergedTurnSummary ||
 				(!member.isError && (!isMutatingTool(member.toolName) || config.collapseMutatingTools)))

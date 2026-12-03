@@ -126,7 +126,7 @@ Thumbnail-specific checks use `test/unit/image-preview-preparation.test.ts`, `te
 
 ## Pi runtime selection
 
-CI runs the full check stages with Pi `1.6.0` and `1.7.0` dependencies. Native-artifact suites share `test/helpers/pi-runtime.ts`; by default they use the repository install. To select another installed coding-agent package root for explicit modular/bundled suites:
+CI runs the full check stages with Pi `1.6.0`, `1.7.0`, and `1.8.0` dependencies. Native-artifact suites share `test/helpers/pi-runtime.ts`; by default they use the repository install. To select another installed coding-agent package root for explicit modular/bundled suites:
 
 ```sh
 PI_STYLE_TEST_RUNTIME_ROOT=/absolute/path/to/pi-coding-agent npm test

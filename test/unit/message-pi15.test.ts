@@ -2,6 +2,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { getMarkdownTheme, initTheme } from "@earendil-works/pi-coding-agent";
 import { Markdown, MouseRegion, Spacer } from "@earendil-works/pi-tui";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { decorateCompactionTranscript } from "../../extension-src/pi-style/features/messages/compaction-transcript.js";
 import {
 	__resetMessageDecorationTestState,
 	decorateMessageUpdate,
@@ -90,7 +91,34 @@ it("forwards the native renderer options verbatim, including injected helpers", 
 
 const runtime = fileURLToPath(piRuntimeRoot).replace(/\/$/, "");
 const runtimeVersion = piRuntimeVersion;
-describe("installed Pi 1.5 artifact certification", () => {
+describe("installed Pi 1.5+ artifact certification", () => {
+	it.skipIf(runtimeVersion !== "1.8.0").each(["index.js", "bundle/index.js"])(
+		"passes Pi 1.8 usage-entry redraws through the compaction delegate in %s",
+		async (artifact) => {
+			const host = await import(pathToFileURL(`${runtime}/dist/${artifact}`).href);
+			const mode = {
+				isInitialized: true,
+				footer: { invalidate: vi.fn() },
+				programStatus: { handleEvent: vi.fn() },
+				entriesRenderedByBoundaryCompaction: new Set(),
+				addCacheWarmingUsage: vi.fn(),
+				ui: { requestRender: vi.fn() },
+			};
+			for (const kind of ["compaction", "cache_warm"]) {
+				const event = { type: "entry_appended", entry: { id: kind, type: "usage", kind } };
+				await decorateCompactionTranscript(host.InteractiveMode.prototype.handleEvent, mode, [event]);
+				expect(mode.programStatus.handleEvent).toHaveBeenLastCalledWith(event);
+			}
+			expect(mode.footer.invalidate).toHaveBeenCalledTimes(2);
+			expect(mode.programStatus.handleEvent).toHaveBeenCalledTimes(2);
+			expect(mode.ui.requestRender).toHaveBeenCalledTimes(2);
+			expect(mode.addCacheWarmingUsage).toHaveBeenCalledExactlyOnceWith({
+				id: "cache_warm",
+				type: "usage",
+				kind: "cache_warm",
+			});
+		},
+	);
 	it.each(["index.js", "bundle/index.js"])(
 		"decorates native omitted runs and preserves Markdown reuse in %s",
 		async (artifact) => {

@@ -29,6 +29,7 @@ import {
 	probePiCompatibility,
 	retainPiCompatibilityProbe,
 	SUPPORTED_PI_VERSIONS,
+	SUPPORTED_VERSION_RANGE,
 	targetSpecs,
 } from "../../extension-src/pi-style/pi/compatibility-probe.js";
 import {
@@ -199,6 +200,23 @@ describe("identity-certified compatibility probe", () => {
 			const previous = identities.filter((identity) => identity.versions.includes("1.2.0"));
 			expect(previous).toHaveLength(2);
 			expect(identities.filter((identity) => identity.versions.includes("1.3.0"))).toEqual(previous);
+		}
+	});
+
+	it("certifies bounded Pi 1.8 identities without replacing earlier recordings", () => {
+		expect(SUPPORTED_PI_VERSIONS).toContain("1.8.0");
+		expect(SUPPORTED_VERSION_RANGE).toBe(">=0.83.0 <0.86.0 || >=0.99.0 <0.100.0 || >=1.0.0 <1.9.0");
+		for (const [key, identities] of Object.entries(KNOWN_NATIVE_IDENTITIES)) {
+			const previous = identities.filter((identity) => identity.versions.includes("1.7.0"));
+			const current = identities.filter((identity) => identity.versions.includes("1.8.0"));
+			expect(previous).toHaveLength(2);
+			expect(current).toHaveLength(2);
+			if (key === "native-compaction-transcript:handleEvent") {
+				expect(previous.map((identity) => identity.fingerprint)).toEqual(["e4a121b0", "3d143a76"]);
+				expect(current.map((identity) => identity.fingerprint)).toEqual(["6f3d8c61", "e23c89aa"]);
+			} else {
+				expect(current).toEqual(previous);
+			}
 		}
 	});
 

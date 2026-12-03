@@ -12,7 +12,7 @@ jobs:
     strategy:
       matrix:
         node-version: [22]
-        pi-version: [1.6.0, 1.7.0]
+        pi-version: [1.6.0, 1.7.0, 1.8.0]
     env:
       PI_STYLE_TEST_RUNTIME_ROOT: ${{ github.workspace }}/node_modules/@earendil-works/pi-coding-agent
     steps:
@@ -24,7 +24,7 @@ jobs:
           cache: npm
 
       - name: Select compatibility runtime
-        if: matrix.pi-version != '1.7.0'
+        if: matrix.pi-version != '1.8.0'
         run: >-
           npm install --package-lock-only --ignore-scripts --save-dev --save-prefix='~'
           @earendil-works/pi-agent-core@${{ matrix.pi-version }}

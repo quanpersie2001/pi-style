@@ -133,12 +133,12 @@ describe("boxed bash execution display", () => {
 	});
 });
 
-describe("Pi 1.7 native bash semantics", () => {
+describe("Pi 1.7/1.8 native bash semantics", () => {
 	it.each(["index.js", "bundle/index.js"])(
 		"retains truncation errors and restored expansion in %s",
 		async (artifact) => {
 			const { piRuntimeRoot, piRuntimeVersion } = await import("../helpers/pi-runtime.js");
-			if (piRuntimeVersion !== "1.7.0") return;
+			if (!["1.7.0", "1.8.0"].includes(piRuntimeVersion)) return;
 			const host = await import(new URL(`dist/${artifact}`, piRuntimeRoot).href);
 			host.initTheme("dark", false);
 			setBashExecutionTheme(createFakeTheme());
@@ -176,7 +176,7 @@ describe("Pi 1.7 native bash semantics", () => {
 		"uses the remapped app interrupt, not selection cancel, in %s",
 		async (artifact) => {
 			const { piRuntimeRoot, piRuntimeVersion } = await import("../helpers/pi-runtime.js");
-			if (piRuntimeVersion !== "1.7.0") return;
+			if (!["1.7.0", "1.8.0"].includes(piRuntimeVersion)) return;
 			const host = await import(new URL(`dist/${artifact}`, piRuntimeRoot).href);
 			host.initTheme("dark", false);
 			let tui: typeof import("@earendil-works/pi-tui");
