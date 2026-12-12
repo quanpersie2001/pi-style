@@ -48,9 +48,15 @@ describe("startup tool resource collection", () => {
 		]);
 	});
 
-	it("keeps all tools when the active list is empty", () => {
-		const details = collectToolDetails([], [tool("bash"), tool("read")]);
-		expect(details).toHaveLength(2);
+	it("respects an explicitly empty active list", () => {
+		expect(collectToolDetails([], [tool("bash"), tool("read")])).toBeUndefined();
+	});
+
+	it("keeps all tools only when the active list is unavailable", () => {
+		expect(collectToolDetails(undefined, [tool("bash"), tool("read")])).toEqual([
+			{ source: "core", name: "bash" },
+			{ source: "core", name: "read" },
+		]);
 	});
 
 	it("returns undefined when there is nothing to show", () => {

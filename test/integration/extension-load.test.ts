@@ -321,25 +321,23 @@ describe("pi-style extension lifecycle foundation", () => {
 			const generation = currentGeneration();
 			expect(installed?.value).not.toBe(native?.value);
 			await host.sessionShutdown();
-			// Session switches retain the Tier C patches so Pi's renderBeforeBind
-			// (restored-chat render before the next session_start) stays decorated;
-			// shutdown therefore does not attempt a restore.
-			expect(restoreAttempts).toBe(0);
+			// Quit attempts immediate restoration even without a successor.
+			expect(restoreAttempts).toBe(1);
 			expect(Object.getOwnPropertyDescriptor(AssistantMessageComponent.prototype, "render")?.value).toBe(
 				installed?.value,
 			);
 			await host.sessionStart();
-			// The retained report is restored at the next start; a rejected restore is
+			// The pending report retries at the next start; a rejected restore is
 			// retryable and must not create a new generation or install over the live owner.
-			expect(restoreAttempts).toBe(1);
+			expect(restoreAttempts).toBe(2);
 			expect(currentGeneration()).toBe(generation);
 			expect(Object.getOwnPropertyDescriptor(AssistantMessageComponent.prototype, "render")?.value).toBe(
 				installed?.value,
 			);
 			await host.sessionShutdown();
-			expect(restoreAttempts).toBe(1);
+			expect(restoreAttempts).toBe(3);
 			await host.sessionStart();
-			expect(restoreAttempts).toBe(2);
+			expect(restoreAttempts).toBe(4);
 			expect(currentGeneration()).toBe(generation);
 			expect(Object.getOwnPropertyDescriptor(AssistantMessageComponent.prototype, "render")?.value).toBe(
 				installed?.value,
@@ -348,7 +346,7 @@ describe("pi-style extension lifecycle foundation", () => {
 			await host.sessionStart();
 			// Restore succeeded at the start boundary: native restored, then a fresh
 			// generation installed.
-			expect(restoreAttempts).toBe(3);
+			expect(restoreAttempts).toBe(5);
 			expect(currentGeneration()).toBe(generation + 1);
 			expect(Object.getOwnPropertyDescriptor(AssistantMessageComponent.prototype, "render")?.value).not.toBe(
 				native?.value,
@@ -357,9 +355,7 @@ describe("pi-style extension lifecycle foundation", () => {
 				installed?.value,
 			);
 			await host.sessionShutdown();
-			expect(Object.getOwnPropertyDescriptor(AssistantMessageComponent.prototype, "render")?.value).not.toBe(
-				native?.value,
-			);
+			expect(Object.getOwnPropertyDescriptor(AssistantMessageComponent.prototype, "render")?.value).toBe(native?.value);
 		} finally {
 			resetRegistry();
 		}

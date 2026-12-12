@@ -7,6 +7,7 @@
 // split by pi's 2000-line/50KB truncation) merge into ONE expanding inline
 // line per file (`tools.mergeChunkedReads`, ADR 0010) — see batch.ts.
 
+import { Container, Text } from "@earendil-works/pi-tui";
 import { stripAnsi } from "../../../shared/ansi.js";
 import { getTextOutput } from "../../../shared/box.js";
 import {
@@ -106,8 +107,18 @@ export const readTool: BoxedToolDefinition = {
 		);
 		// Ctrl+O expansion renders the full read output per member instead of the
 		// zero-height batch placeholder (same budget/footer as other tools).
-		if (options.expanded && !options.isPartial)
-			return renderFallbackResult(READ_META.label, result, options, theme, context);
-		return emptyBatchResult();
+		const body =
+			options.expanded && !options.isPartial
+				? renderFallbackResult(READ_META.label, result, options, theme, context)
+				: emptyBatchResult();
+		const unsupportedBy = (result.details as { imageUnsupportedByModel?: string } | undefined)?.imageUnsupportedByModel;
+		if (!unsupportedBy) return body;
+		// Semantic warnings must survive collapsed batches and output budgets.
+		const component = new Container();
+		component.addChild(body);
+		component.addChild(
+			new Text(theme.fg("warning", `[${unsupportedBy} does not support images; it saw a placeholder instead]`), 0, 0),
+		);
+		return component;
 	},
 };

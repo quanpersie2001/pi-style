@@ -43,7 +43,7 @@ import {
  * changes the identity degrades that single surface to its native fallback while
  * every other surface continues.
  */
-export const SUPPORTED_VERSION_RANGE = ">=0.83.0 <0.86.0 || >=0.99.0 <0.100.0 || >=1.0.0 <1.9.0";
+export const SUPPORTED_VERSION_RANGE = ">=0.83.0 <0.86.0 || >=0.99.0 <0.100.0 || >=1.0.0 <1.11.0";
 export const SUPPORTED_PI_VERSIONS: readonly string[] = Object.freeze([
 	"0.83.0",
 	"0.84.0",
@@ -65,6 +65,8 @@ export const SUPPORTED_PI_VERSIONS: readonly string[] = Object.freeze([
 	"1.6.0",
 	"1.7.0",
 	"1.8.0",
+	"1.9.1",
+	"1.10.0",
 ]);
 
 /** A recorded native identity for one certified surface. */
@@ -174,6 +176,8 @@ export interface KnownNativeIdentity {
 // requests a footer redraw, while only cache_warm adds a transcript notice.
 // The compaction delegate passes entry_appended through unchanged. All ten other
 // identities, descriptor gates and the Bash inherited-render invariant hold.
+// 1.9.1 and 1.10.0 preserve all eleven 1.8.0 identities in both artifact
+// families (name, arity, source fingerprint and descriptor gates verified).
 export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNativeIdentity[]>> = Object.freeze({
 	"native-assistant-message:render": Object.freeze([
 		Object.freeze({
@@ -222,13 +226,13 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 			name: "render",
 			arity: 1,
 			fingerprint: "4710a343",
-			versions: Object.freeze(["1.6.0", "1.7.0", "1.8.0"]),
+			versions: Object.freeze(["1.6.0", "1.7.0", "1.8.0", "1.9.1", "1.10.0"]),
 		}),
 		Object.freeze({
 			name: "render",
 			arity: 1,
 			fingerprint: "d80db74d",
-			versions: Object.freeze(["1.6.0", "1.7.0", "1.8.0"]),
+			versions: Object.freeze(["1.6.0", "1.7.0", "1.8.0", "1.9.1", "1.10.0"]),
 		}),
 	]),
 	"native-assistant-message:updateContent": Object.freeze([
@@ -296,13 +300,13 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 			name: "updateContent",
 			arity: 1,
 			fingerprint: "2af1ccd2",
-			versions: Object.freeze(["1.5.0", "1.5.2", "1.6.0", "1.7.0", "1.8.0"]),
+			versions: Object.freeze(["1.5.0", "1.5.2", "1.6.0", "1.7.0", "1.8.0", "1.9.1", "1.10.0"]),
 		}),
 		Object.freeze({
 			name: "updateContent",
 			arity: 1,
 			fingerprint: "294ba40e",
-			versions: Object.freeze(["1.5.0", "1.5.2", "1.6.0", "1.7.0", "1.8.0"]),
+			versions: Object.freeze(["1.5.0", "1.5.2", "1.6.0", "1.7.0", "1.8.0", "1.9.1", "1.10.0"]),
 		}),
 	]),
 	"native-compaction-message:updateDisplay": Object.freeze([
@@ -339,13 +343,13 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 			name: "updateDisplay",
 			arity: 0,
 			fingerprint: "75f83da8",
-			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0"]),
+			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0", "1.9.1", "1.10.0"]),
 		}),
 		Object.freeze({
 			name: "updateDisplay",
 			arity: 0,
 			fingerprint: "6af7b56a",
-			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0"]),
+			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0", "1.9.1", "1.10.0"]),
 		}),
 	]),
 	"native-branch-message:updateDisplay": Object.freeze([
@@ -378,13 +382,13 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 			name: "updateDisplay",
 			arity: 0,
 			fingerprint: "853790dd",
-			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0"]),
+			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0", "1.9.1", "1.10.0"]),
 		}),
 		Object.freeze({
 			name: "updateDisplay",
 			arity: 0,
 			fingerprint: "cb7c26ef",
-			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0"]),
+			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0", "1.9.1", "1.10.0"]),
 		}),
 	]),
 	"native-skill-message:addMessageToChat": Object.freeze([
@@ -420,13 +424,13 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 			name: "addMessageToChat",
 			arity: 2,
 			fingerprint: "02e6d258",
-			versions: Object.freeze(["1.7.0", "1.8.0"]),
+			versions: Object.freeze(["1.7.0", "1.8.0", "1.9.1", "1.10.0"]),
 		}),
 		Object.freeze({
 			name: "addMessageToChat",
 			arity: 2,
 			fingerprint: "bb9e014e",
-			versions: Object.freeze(["1.7.0", "1.8.0"]),
+			versions: Object.freeze(["1.7.0", "1.8.0", "1.9.1", "1.10.0"]),
 		}),
 	]),
 	"native-skill-message:updateDisplay": Object.freeze([
@@ -459,13 +463,13 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 			name: "updateDisplay",
 			arity: 0,
 			fingerprint: "4f7bb9dd",
-			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0"]),
+			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0", "1.9.1", "1.10.0"]),
 		}),
 		Object.freeze({
 			name: "updateDisplay",
 			arity: 0,
 			fingerprint: "9dc192da",
-			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0"]),
+			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0", "1.9.1", "1.10.0"]),
 		}),
 	]),
 	"native-custom-message:rebuild": Object.freeze([
@@ -522,13 +526,13 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 			name: "rebuild",
 			arity: 0,
 			fingerprint: "c1e7746b",
-			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0"]),
+			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0", "1.9.1", "1.10.0"]),
 		}),
 		Object.freeze({
 			name: "rebuild",
 			arity: 0,
 			fingerprint: "cf058fc5",
-			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0"]),
+			versions: Object.freeze(["1.5.2", "1.6.0", "1.7.0", "1.8.0", "1.9.1", "1.10.0"]),
 		}),
 	]),
 	"tool-call-renderer:getCallRenderer": Object.freeze([
@@ -564,6 +568,8 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 				"1.6.0",
 				"1.7.0",
 				"1.8.0",
+				"1.9.1",
+				"1.10.0",
 			]),
 		}),
 		// 0.85.0 bundled: same drift, minified.
@@ -586,6 +592,8 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 				"1.6.0",
 				"1.7.0",
 				"1.8.0",
+				"1.9.1",
+				"1.10.0",
 			]),
 		}),
 	]),
@@ -622,6 +630,8 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 				"1.6.0",
 				"1.7.0",
 				"1.8.0",
+				"1.9.1",
+				"1.10.0",
 			]),
 		}),
 		// 0.85.0 bundled: same drift, minified.
@@ -644,6 +654,8 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 				"1.6.0",
 				"1.7.0",
 				"1.8.0",
+				"1.9.1",
+				"1.10.0",
 			]),
 		}),
 	]),
@@ -702,13 +714,13 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 			name: "BashExecutionComponent",
 			arity: 2,
 			fingerprint: "fc952f5c",
-			versions: Object.freeze(["1.7.0", "1.8.0"]),
+			versions: Object.freeze(["1.7.0", "1.8.0", "1.9.1", "1.10.0"]),
 		}),
 		Object.freeze({
 			name: "BashExecutionComponent",
 			arity: 2,
 			fingerprint: "877c7cb4",
-			versions: Object.freeze(["1.7.0", "1.8.0"]),
+			versions: Object.freeze(["1.7.0", "1.8.0", "1.9.1", "1.10.0"]),
 		}),
 	]),
 	// InteractiveMode.handleEvent — the highest-drift surface in the registry:
@@ -834,8 +846,18 @@ export const KNOWN_NATIVE_IDENTITIES: Readonly<Record<string, readonly KnownNati
 		}),
 		Object.freeze({ name: "handleEvent", arity: 1, fingerprint: "e4a121b0", versions: Object.freeze(["1.7.0"]) }),
 		Object.freeze({ name: "handleEvent", arity: 1, fingerprint: "3d143a76", versions: Object.freeze(["1.7.0"]) }),
-		Object.freeze({ name: "handleEvent", arity: 1, fingerprint: "6f3d8c61", versions: Object.freeze(["1.8.0"]) }),
-		Object.freeze({ name: "handleEvent", arity: 1, fingerprint: "e23c89aa", versions: Object.freeze(["1.8.0"]) }),
+		Object.freeze({
+			name: "handleEvent",
+			arity: 1,
+			fingerprint: "6f3d8c61",
+			versions: Object.freeze(["1.8.0", "1.9.1", "1.10.0"]),
+		}),
+		Object.freeze({
+			name: "handleEvent",
+			arity: 1,
+			fingerprint: "e23c89aa",
+			versions: Object.freeze(["1.8.0", "1.9.1", "1.10.0"]),
+		}),
 	]),
 });
 
@@ -964,7 +986,7 @@ function trustedNativeIdentity(spec: TargetSpec): unknown {
 export interface PiVersionResolution {
 	resolvePackageEntry?: (packageName: string) => string;
 	readFile?: (path: string) => string;
-	/** Test-only override for the runtime VERSION-export fallback source. */
+	/** Test-only override for the authoritative host VERSION export. */
 	runtimeVersion?: string;
 }
 
@@ -981,6 +1003,8 @@ export function detectPiVersion(resolution: PiVersionResolution = {}): {
 	version: string | undefined;
 	diagnostic?: string;
 } {
+	const runtimeVersion = resolution.runtimeVersion !== undefined ? resolution.runtimeVersion : RUNTIME_PI_VERSION;
+	if (typeof runtimeVersion === "string" && runtimeVersion.trim() !== "") return { version: runtimeVersion };
 	const resolvePackageEntry =
 		resolution.resolvePackageEntry ??
 		((name: string) => {
@@ -1014,8 +1038,6 @@ export function detectPiVersion(resolution: PiVersionResolution = {}): {
 	} catch (error) {
 		walkDiagnostic = `Pi package version detection failed: ${error instanceof Error ? error.message : String(error)}`;
 	}
-	const runtimeVersion = resolution.runtimeVersion !== undefined ? resolution.runtimeVersion : RUNTIME_PI_VERSION;
-	if (typeof runtimeVersion === "string" && runtimeVersion.trim() !== "") return { version: runtimeVersion };
 	return { version: undefined, diagnostic: walkDiagnostic };
 }
 
@@ -1165,6 +1187,7 @@ function probeSpec(options: {
 		const reason = "native fallback: surface disabled by normalized configuration";
 		return { record: createFallbackRecord(spec, piVersion, generation, reason), reason, fallback: true };
 	}
+	let delegateActive = true;
 	const result = installDelegatingPatch({
 		feature: spec.feature,
 		subtype: spec.subtype,
@@ -1179,6 +1202,7 @@ function probeSpec(options: {
 		diagnostic,
 		...(spec.kind ? { kind: spec.kind } : {}),
 		delegate: (original, target, args) => {
+			if (!delegateActive) return Reflect.apply(original as (...values: unknown[]) => unknown, target, args);
 			markers.add(`${spec.subtype}:delegated`);
 			if (spec.subtype === "native-bash-execution")
 				return (
@@ -1216,6 +1240,14 @@ function probeSpec(options: {
 			return renderSpecialMessageBlock(spec.subtype as SpecialBlockSubtype, original, target, args);
 		},
 	});
+	if (result.status !== "skipped") {
+		const dispose = result.record.disposer;
+		result.record.disposer = () => {
+			// Even a rejected descriptor restore must stop active decoration.
+			delegateActive = false;
+			dispose();
+		};
+	}
 	if (spec.subtype === "native-assistant-message" && result.status !== "skipped") {
 		const dispose = result.record.disposer;
 		result.record.disposer = () => {
@@ -1414,7 +1446,7 @@ const reportStates = new WeakMap<
  * previous instance keeps its patches through shutdown. The next coordinator
  * reclaims only wrappers whose embedded record opted into that handoff; active
  * owners and unrelated wrappers remain conflicts. */
-function releaseRetainedPiStylePatches(): void {
+export function releaseRetainedPiStylePatches(): void {
 	for (const spec of targetSpecs) {
 		const current = Object.getOwnPropertyDescriptor(spec.target, spec.method)?.value;
 		if (typeof current !== "function") continue;
@@ -1430,7 +1462,9 @@ function releaseRetainedPiStylePatches(): void {
 			typeof record.disposer !== "function"
 		)
 			continue;
-		record.disposer();
+		const cleanup = (current as { __piStyleRetainedCleanup?: () => void }).__piStyleRetainedCleanup;
+		if (typeof cleanup === "function") cleanup();
+		else record.disposer();
 	}
 }
 
@@ -1557,7 +1591,15 @@ export function retainPiCompatibilityProbe(report: CompatibilityProbeReport): vo
 	// while retaining decorators for Pi's restored-chat render before rebind.
 	state.presentation.dispose();
 	for (const record of state.records) {
-		if (!record.disposed && record.installedIdentity !== undefined) record.retainedForSessionRebind = true;
+		if (!record.disposed && typeof record.installedIdentity === "function") {
+			record.retainedForSessionRebind = true;
+			// Carry cleanup across module reloads with the owned wrapper itself, so
+			// adopting even one surface also retires the old tool/presentation owner.
+			Object.defineProperty(record.installedIdentity, "__piStyleRetainedCleanup", {
+				value: () => disposePiCompatibilityProbe(report),
+				configurable: true,
+			});
+		}
 	}
 }
 

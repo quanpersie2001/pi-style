@@ -1,4 +1,4 @@
-import { stripTerminalSequences } from "@earendil-works/pi-tui";
+import { CombinedAutocompleteProvider, Container, CURSOR_MARKER, stripTerminalSequences } from "@earendil-works/pi-tui";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONFIG } from "../../extension-src/pi-style/domain/config-normalization.js";
 import { StyledEditor } from "../../extension-src/pi-style/features/editor/index.js";
@@ -21,6 +21,49 @@ const mainTheme = { borderColor: (text: string) => text, selectList: {} } as nev
 const keys = { matches: () => false } as never;
 
 describe("detached editor integration", () => {
+	it("retains decorated cursor geometry and native mouse completion in a detached container", async () => {
+		const installation = registerDetachedEditor(() => DEFAULT_CONFIG);
+		const registry = globals[DETACHED_EDITOR_KEY] as DetachedEditorRegistry;
+		const editor = registry.create(tui, theme, keys, { sessionName: "Child" });
+		if (!editor) throw new Error("Missing detached editor");
+		try {
+			editor.focused = true;
+			editor.setAutocompleteProvider(
+				new CombinedAutocompleteProvider([{ name: "demo", description: "Detached command" }], process.cwd()),
+			);
+			const container = new Container();
+			container.addChild(editor);
+			editor.handleInput("/");
+			await vi.waitFor(() => expect(editor.isShowingAutocomplete()).toBe(true));
+			const lines = container.render(80);
+			expect(lines[1]).toContain(CURSOR_MARKER);
+			const mouse = (x: number, y: number) =>
+				container.handleMouse({
+					type: "click",
+					button: "left",
+					x,
+					y,
+					screenX: x,
+					screenY: y,
+					width: 80,
+					height: lines.length,
+					shift: false,
+					alt: false,
+					ctrl: false,
+				});
+			expect(mouse(4, 1)?.focus).toBe(true);
+			expect(editor.getCursor()).toEqual({ line: 0, col: 0 });
+			editor.handleInput("\x05");
+			await vi.waitFor(() => expect(editor.isShowingAutocomplete()).toBe(true));
+			const row = container.render(80).findIndex((line) => line.includes("Detached command"));
+			expect(row).toBeGreaterThan(1);
+			expect(mouse(5, row)?.handled).toBe(true);
+			expect(editor.getText()).toBe("/demo ");
+		} finally {
+			editor.dispose();
+			installation.dispose();
+		}
+	});
 	it("registers for a TUI session without inheriting Main identity or draft", async () => {
 		const host = new FakePiHost({ flags: { color: "#abc" } });
 		Object.assign(host.extensionApi, { getSessionName: () => "Main secret" });

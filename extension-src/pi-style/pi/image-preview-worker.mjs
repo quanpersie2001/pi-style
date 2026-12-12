@@ -118,7 +118,7 @@ async function prepare() {
 }
 
 try {
-	parentPort?.postMessage(await prepare());
+	parentPort?.postMessage({ type: "pi-style-image-preview-result", result: await prepare() });
 } catch {
-	parentPort?.postMessage(undefined);
+	parentPort?.postMessage({ type: "pi-style-image-preview-result", result: undefined });
 }

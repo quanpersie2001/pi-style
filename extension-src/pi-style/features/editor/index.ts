@@ -1,6 +1,6 @@
 import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { CustomEditor } from "@earendil-works/pi-coding-agent";
-import { type EditorComponent, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { type EditorComponent, type TuiMouseEvent, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { NormalizedPiStyleConfig } from "../../domain/config-types.js";
 import { contextPercent, type StatusSnapshot } from "../../domain/status.js";
 import type { ResolvedTheme } from "../../domain/theme.js";
@@ -66,6 +66,8 @@ interface EditorInternals {
 	readonly state: { lines: string[]; cursorLine: number; cursorCol: number };
 	lastAction: string | null;
 	readonly onChange?: (text: string) => void;
+	readonly scrollOffset: number;
+	readonly renderedVisibleLineCount: number;
 	exitHistoryBrowsing(): void;
 	setCursorCol(col: number): void;
 	cancelAutocomplete(): void;
@@ -113,12 +115,12 @@ function isNativeBorderLine(line: string): boolean {
 }
 
 /**
- * Remove `count` leading visible characters from an ANSI-rendered editor line,
+ * Remove `count` visible characters after `start` from an ANSI-rendered editor line,
  * preserving escape sequences (CSI/OSC/APC/DCS) verbatim. Used to hide the
  * bash-mode `!` prefix; the CURSOR_MARKER and cursor-block sequences pass
  * through unchanged so hardware-cursor placement stays aligned.
  */
-function stripLeadingVisibleChars(line: string, count: number): string {
+function stripVisibleChars(line: string, count: number, start = 0): string {
 	if (count <= 0 || line.length === 0) return line;
 	let output = "";
 	let stripped = 0;
@@ -153,11 +155,12 @@ function stripLeadingVisibleChars(line: string, count: number): string {
 			output += line.slice(start, index);
 			continue;
 		}
-		if (stripped < count) {
+		if (stripped >= start && stripped < start + count) {
 			stripped++;
 			index++;
 			continue;
 		}
+		stripped++;
 		output += char;
 		index++;
 	}
@@ -190,7 +193,11 @@ export class StyledEditor extends CustomEditor implements EditorComponent {
 	private readonly onDispose: (() => void) | undefined;
 	private semantic: ResolvedTheme;
 	private disposed = false;
+	/** Invalidates artifact conversions across edits, navigation and draft replacement. */
+	private draftRevision = 0;
 	private renderPlanCache: { key: string; plan: RenderPlan } | undefined;
+	private mousePlan: RenderPlan | undefined;
+	private renderedBashHidden = 0;
 	/** Scoped to one native render; never cache an animated/themed status line. */
 	private nativeFrame:
 		| { width: number; kind: RenderPlan["kind"]; topBorder?: string; bottomBorder?: string }
@@ -228,6 +235,7 @@ export class StyledEditor extends CustomEditor implements EditorComponent {
 
 	override handleInput(data: string): void {
 		if (this.disposed) return;
+		this.draftRevision++;
 		if (this.handleAtomicMarkerBackspace(data)) return;
 		// Intercept at native image-paste dispatch, after extension shortcuts and
 		// autocomplete page bindings. Restore even when a native handler throws.
@@ -304,31 +312,57 @@ export class StyledEditor extends CustomEditor implements EditorComponent {
 		return true;
 	}
 
+	override setText(text: string): void {
+		this.draftRevision++;
+		super.setText(text);
+	}
+
 	/**
-	 * Artifact-path fallback (ADR 0009): when the keystroke was not owned
-	 * (probe unavailable, native editor path, config toggled) Pi's built-in
-	 * paste still inserts a `<tmpdir>/pi-clipboard-<uuid>.<ext>` path through
-	 * this method. Convert it to a marker when the artifact reads successfully;
-	 * every failure inserts the original text verbatim (exact native behavior).
+	 * Insert the native path immediately so an immediate submit can attach it.
+	 * Async marker conversion is cosmetic: any intervening edit/navigation keeps
+	 * the raw path for the input transform rather than modifying another draft.
 	 */
 	override insertTextAtCursor(text: string): void {
+		if (this.disposed) return;
+		const revision = ++this.draftRevision;
+		const start = this.getCursor();
+		super.insertTextAtCursor(text);
 		const surface = this.clipboardImagePaste;
-		if (!surface?.enabled() || !isSingleClipboardImagePath(text)) {
-			super.insertTextAtCursor(text);
-			return;
-		}
+		if (!surface?.enabled() || !isSingleClipboardImagePath(text)) return;
 		void (async () => {
-			let replacement = text;
+			let replacement: string;
 			try {
 				replacement = await surface.markerFromArtifact(text);
 			} catch {
-				// Unreadable artifact or surface failure: keep native behavior.
+				return; // The original native path is already in the draft.
 			}
-			super.insertTextAtCursor(replacement);
-			// The caller (Pi's handleClipboardPaste) requested its render before
-			// this async insert completed — without a repaint the marker stays
-			// invisible until the next keystroke. Request one now.
-			this.tui.requestRender();
+			if (replacement === text) return;
+			const editor = this as unknown as EditorInternals;
+			const line = editor.state.lines[start.line];
+			const cursor = this.getCursor();
+			if (
+				this.disposed ||
+				this.draftRevision !== revision ||
+				!surface.enabled() ||
+				cursor.line !== start.line ||
+				cursor.col !== start.col + text.length ||
+				line?.slice(start.col, start.col + text.length) !== text
+			) {
+				// This allocation was never displayed; the submitted raw path has
+				// its own attachment resolution and does not depend on this marker.
+				const marker = clipboardMarkerAtEnd(replacement);
+				if (marker?.length === replacement.length) surface.discardMarkerIndex(marker.index);
+				return;
+			}
+			this.draftRevision++;
+			editor.cancelAutocomplete();
+			editor.lastAction = null;
+			// Keep the insertion's native undo snapshot and large-paste registry:
+			// conversion is part of that paste, not a full-draft setText rewrite.
+			editor.state.lines[start.line] = line.slice(0, start.col) + replacement + line.slice(cursor.col);
+			editor.setCursorCol(start.col + replacement.length);
+			editor.onChange?.(this.getText());
+			this.invalidate();
 		})();
 	}
 
@@ -343,9 +377,31 @@ export class StyledEditor extends CustomEditor implements EditorComponent {
 		this.tui.requestRender();
 	}
 
+	override handleMouse(event: TuiMouseEvent) {
+		if (this.disposed) return undefined;
+		if (event.type === "click" && event.button === "left") this.draftRevision++;
+		const plan = this.mousePlan;
+		if (!plan || plan.style === "native") return super.handleMouse(event);
+		const editor = this as unknown as EditorInternals;
+		const isBody = event.y > 0 && event.y <= editor.renderedVisibleLineCount;
+		let x = event.x - plan.sideReserve / 2;
+		if (isBody) {
+			x = Math.max(0, x - plan.padding - plan.promptWidth);
+			// Restore concealed bash columns before native grapheme hit-testing.
+			const bashPrefixWidth = widthOf(this.getText().slice(0, this.bashPrefixStart()));
+			if (event.y === 1 && this.renderedBashHidden > 0 && x >= bashPrefixWidth) {
+				x += this.renderedBashHidden;
+			}
+		}
+		return super.handleMouse({ ...event, x, width: plan.innerWidth });
+	}
+
 	override render(width: number): string[] {
+		this.mousePlan = undefined;
+		this.renderedBashHidden = 0;
 		if (width <= 0) return [];
 		const plan = this.renderPlan(width);
+		this.mousePlan = plan;
 		const autocompleteState = (this as unknown as { autocompleteState?: unknown }).autocompleteState;
 		if (plan.style === "native") return super.render(width).map((line) => widthSafe(line, width));
 		if (autocompleteState) return this.renderAutocompleteFrame(width, plan);
@@ -358,7 +414,7 @@ export class StyledEditor extends CustomEditor implements EditorComponent {
 		const bashHidden = this.bashHiddenCount();
 		const renderedBody = body.map((line, index) => {
 			const lead = index === 0 ? plan.prefix : plan.continuation;
-			const source = index === 0 && bashHidden > 0 ? stripLeadingVisibleChars(line, bashHidden) : line;
+			const source = index === 0 && bashHidden > 0 ? stripVisibleChars(line, bashHidden, this.bashPrefixStart()) : line;
 			let content = `${lead}${source}`;
 			if (showHint && index === 0 && line) {
 				let end = content.length;
@@ -376,6 +432,7 @@ export class StyledEditor extends CustomEditor implements EditorComponent {
 	dispose(): void {
 		if (this.disposed) return;
 		this.disposed = true;
+		this.draftRevision++;
 		this.onDispose?.();
 		this.invalidate();
 	}
@@ -517,7 +574,7 @@ export class StyledEditor extends CustomEditor implements EditorComponent {
 	}
 
 	private renderAutocompleteFrame(width: number, plan: RenderPlan): string[] {
-		const { lines: nativeLines, bottomBorder } = this.renderNativeFrame(width, width, plan.kind);
+		const { lines: nativeLines, bottomBorder } = this.renderNativeFrame(plan.innerWidth, width, plan.kind);
 		const borderIndex = nativeLines.slice(1).findIndex((line) => isNativeBorderLine(line));
 		const split = borderIndex >= 0 ? borderIndex + 1 : nativeLines.length;
 		const body = nativeLines.slice(1, split);
@@ -527,7 +584,7 @@ export class StyledEditor extends CustomEditor implements EditorComponent {
 			plan.kind === "rounded" && sideColor ? `${sideColor("│")}${line}${sideColor("│")}` : line;
 		const bashHidden = this.bashHiddenCount();
 		const renderedBody = body.map((line, index) => {
-			const source = index === 0 && bashHidden > 0 ? stripLeadingVisibleChars(line, bashHidden) : line;
+			const source = index === 0 && bashHidden > 0 ? stripVisibleChars(line, bashHidden, this.bashPrefixStart()) : line;
 			return wrap(widthSafe(`${index === 0 ? plan.prefix : plan.continuation}${source}`, plan.renderWidth));
 		});
 		const dropdownLines = dropdown.map((line) => wrap(widthSafe(line, plan.renderWidth)));
@@ -552,12 +609,17 @@ export class StyledEditor extends CustomEditor implements EditorComponent {
 		return this.getText().trimStart().startsWith("!");
 	}
 
+	private bashPrefixStart(): number {
+		return this.getText().match(/^[ \t]*/)?.[0].length ?? 0;
+	}
+
 	/**
 	 * Number of leading `!` characters to hide from the displayed input while
 	 * bash mode is active. Characters under the cursor are never hidden, so the
 	 * native cursor block stays visible when the cursor sits on a `!`.
 	 */
 	private bashHiddenCount(): number {
+		if ((this as unknown as EditorInternals).scrollOffset > 0) return 0;
 		const text = this.getText();
 		let index = 0;
 		while (index < text.length && (text[index] === " " || text[index] === "\t")) index++;
@@ -567,7 +629,8 @@ export class StyledEditor extends CustomEditor implements EditorComponent {
 		if (run === 0) return 0;
 		const cursor = this.getCursor();
 		const position = cursor.line === 0 ? cursor.col : Number.POSITIVE_INFINITY;
-		return Math.min(run, Math.max(0, position - runStart));
+		this.renderedBashHidden = Math.min(run, Math.max(0, position - runStart));
+		return this.renderedBashHidden;
 	}
 
 	private styleFor(width: number): "compact" | "boxed" | "dock" | "native" {

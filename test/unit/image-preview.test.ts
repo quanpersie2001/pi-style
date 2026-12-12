@@ -20,6 +20,7 @@ import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import {
 	flushImagePreviewEntry,
 	IMAGE_PREVIEW_ENTRY_TYPE,
+	IMAGE_PREVIEW_PERSISTENCE_LIMITS,
 	registerImagePreviewSurface,
 	renderImagePreviewEntry as renderEntry,
 	stageImagePreviewData,
@@ -125,6 +126,49 @@ describe("stage/flush split (ordering below the user message)", () => {
 		expect(stageImagePreviewData(["x", null, { data: 1 }])).toBeUndefined();
 		setMessagesRenderConfig({ showImagePreviews: false });
 		expect(stageImagePreviewData([imageContent()])).toBeUndefined();
+	});
+
+	it("bounds multiple oversized sources without retaining or renumbering them", () => {
+		const oversized = imageContent("A".repeat(IMAGE_PREVIEW_PERSISTENCE_LIMITS.imageBytes));
+		const attachments = [oversized, imageContent(), oversized];
+		const staged = stageImagePreviewData(attachments);
+		expect(staged?.images).toHaveLength(3);
+		expect(staged?.images[0]).toMatchObject({ omitted: true });
+		expect(staged?.images[1]).toMatchObject({ data: PNG_1X1 });
+		expect(staged?.images[2]).toMatchObject({ omitted: true });
+		expect(JSON.stringify(staged).length).toBeLessThan(1024);
+		expect(attachments[0]?.data.length).toBe(IMAGE_PREVIEW_PERSISTENCE_LIMITS.imageBytes);
+		const lines = renderEntry(entry(staged), {}, theme)?.render(100).map(stripAnsi);
+		expect(lines).toEqual([
+			"#1",
+			"[image/png · preview omitted]",
+			"",
+			"#2 · 1×1",
+			"[image/png 1×1]",
+			"",
+			"#3",
+			"[image/png · preview omitted]",
+		]);
+	});
+
+	it("bounds aggregate data and count with bounded overflow metadata", () => {
+		const source = imageContent("A".repeat(IMAGE_PREVIEW_PERSISTENCE_LIMITS.imageBytes / 2));
+		const staged = stageImagePreviewData(Array(100).fill(source));
+		expect(staged?.images).toHaveLength(16);
+		expect(staged?.omittedCount).toBe(84);
+		const bytes = staged?.images.reduce((sum, image) => sum + ("data" in image ? image.data.length * 2 : 0), 0);
+		expect(bytes).toBe(IMAGE_PREVIEW_PERSISTENCE_LIMITS.dataBytes);
+		expect(staged?.images.filter((image) => "data" in image)).toHaveLength(4);
+		const lines = renderEntry(entry(staged), {}, theme)?.render(100).map(stripAnsi);
+		expect(lines?.at(-1)).toBe("[84 additional image previews omitted]");
+		expect(lines?.join("")).not.toContain(source.data);
+	});
+
+	it("bounds legacy oversized entries and retains their image positions", () => {
+		const images = [imageContent("A".repeat(40 * 1024 * 1024 + 1)), imageContent()];
+		const lines = renderEntry(entry({ images }), {}, theme)?.render(100).map(stripAnsi);
+		expect(lines?.slice(0, 2)).toEqual(["#1", "[image/png · preview omitted]"]);
+		expect(lines?.[3]).toBe("#2 · 1×1");
 	});
 
 	it("flush is config-gated too (off → no entry even with staged data)", () => {

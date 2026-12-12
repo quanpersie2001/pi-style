@@ -1,5 +1,11 @@
 import type { ExtensionAPI, MessageRenderer } from "@earendil-works/pi-coding-agent";
-import { Box, resetCapabilitiesCache, setCapabilities } from "@earendil-works/pi-tui";
+import {
+	CustomMessageComponent,
+	initTheme,
+	ToolExecutionComponent,
+	type ToolRenderers,
+} from "@earendil-works/pi-coding-agent";
+import { Box, resetCapabilitiesCache, setCapabilities, Text } from "@earendil-works/pi-tui";
 import { afterEach, describe, expect, it } from "vitest";
 import { registerTeammateMessageRenderers } from "../../extension-src/pi-style/features/messages/teammates.js";
 import { closeActiveBatch, resetBatchRegistry } from "../../extension-src/pi-style/features/tools/boxed/batch.js";
@@ -1791,5 +1797,125 @@ describe("ADR 0013 task delta cards", () => {
 		expect(plain(render("tasks_update", { ...baseTask, status: "teleported" }, "d-weird").render(100))).toEqual([
 			"└─ T5 · Retire reminders · teleported · @worker",
 		]);
+	});
+});
+
+describe("live teammate enablement", () => {
+	it("delegates tool selection to native when disabled, including after a live toggle", () => {
+		let enabled = false;
+		let resolver: ((name: string, next: () => unknown) => unknown) | undefined;
+		registerTeammateToolRenderers(
+			{
+				registerToolRenderer: (value: typeof resolver) => {
+					resolver = value;
+				},
+			} as unknown as ExtensionAPI,
+			() => enabled,
+		);
+		const native = { renderShell: "default" };
+		expect(resolver?.("Agent", () => native)).toBe(native);
+		enabled = true;
+		expect(resolver?.("Agent", () => native)).not.toBe(native);
+		enabled = false;
+		expect(resolver?.("Agent", () => native)).toBe(native);
+	});
+
+	it("delegates cached teammate tool callbacks after disable/invalidate and restores after re-enable", () => {
+		initTheme("dark", false);
+		let enabled = true;
+		let resolver: ((name: string, next: () => unknown) => unknown) | undefined;
+		registerTeammateToolRenderers(
+			{
+				registerToolRenderer: (value: typeof resolver) => {
+					resolver = value;
+				},
+			} as unknown as ExtensionAPI,
+			() => enabled,
+		);
+		const native = {
+			renderCall: () => new Text("native teammate call", 0, 0),
+			renderResult: () => new Text("native teammate result", 0, 0),
+		};
+		const definition = resolver?.("Agent", () => native) as ToolRenderers;
+		const tool = new ToolExecutionComponent(
+			"Agent",
+			"cached-agent",
+			{ name: "worker", description: "work" },
+			{},
+			definition,
+			{ requestRender() {} } as never,
+			"/fake",
+		);
+		tool.updateResult({ ...result("finished"), isError: false }, true);
+		expect(plain([...tool.render(100)]).join("\n")).toContain("Agent");
+		enabled = false;
+		tool.invalidate();
+		const fallback = plain([...tool.render(100)]).join("\n");
+		expect(fallback).toContain("native teammate call");
+		expect(fallback).toContain("native teammate result");
+		expect(fallback).not.toContain("Agent");
+		enabled = true;
+		tool.invalidate();
+		expect(plain([...tool.render(100)]).join("\n")).toContain("Agent");
+	});
+
+	it("rebuilds cached custom-message components with native fallback after disable/invalidate", () => {
+		initTheme("dark", false);
+		let enabled = true;
+		const renderers = new Map<string, MessageRenderer>();
+		registerTeammateMessageRenderers(
+			{
+				registerMessageRenderer: (type: string, renderer: MessageRenderer) => {
+					renderers.set(type, renderer);
+				},
+			} as unknown as ExtensionAPI,
+			() => enabled,
+		);
+		for (const [customType, renderer] of renderers) {
+			const message = {
+				role: "custom" as const,
+				customType,
+				display: true,
+				timestamp: 1,
+				content: "plain native body",
+				details: { from: "worker", outcome: "completed" },
+			};
+			const component = new CustomMessageComponent(message, renderer);
+			const styled = plain([...component.render(100)]).join("\n");
+			expect(styled).not.toContain(`[${customType}]`);
+			enabled = false;
+			component.invalidate();
+			const native = plain([...component.render(100)]).join("\n");
+			expect(native).toContain(`[${customType}]`);
+			expect(native).toContain("plain native body");
+			enabled = true;
+			component.invalidate();
+			expect(plain([...component.render(100)]).join("\n")).toBe(styled);
+		}
+	});
+
+	it("returns undefined for native custom-message fallback under the current predicate", () => {
+		let enabled = false;
+		const renderers = new Map<string, MessageRenderer>();
+		registerTeammateMessageRenderers(
+			{
+				registerMessageRenderer: (type: string, renderer: MessageRenderer) => {
+					renderers.set(type, renderer);
+				},
+			} as unknown as ExtensionAPI,
+			() => enabled,
+		);
+		const message = {
+			content: "hello",
+			details: { from: "worker", outcome: "completed" },
+		} as Parameters<MessageRenderer>[0];
+		const options = { expanded: false } as Parameters<MessageRenderer>[1];
+		for (const renderer of renderers.values()) {
+			expect(renderer(message, options, theme)).toBeUndefined();
+			enabled = true;
+			expect(renderer(message, options, theme)).toBeDefined();
+			enabled = false;
+			expect(renderer(message, options, theme)).toBeUndefined();
+		}
 	});
 });

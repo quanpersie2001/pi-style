@@ -10,27 +10,26 @@
 // text, nothing is lost. Filesystem reads happen on the input path only —
 // renderers stay I/O-free (TOOL-007).
 
-import { readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { clipboardPathRegex, extractClipboardImageTokens as sharedExtractTokens } from "../../shared/clipboard-path.js";
 import { clipboardHasImageSync, readClipboardImageBinary } from "../../shared/clipboard-presence.js";
 import {
 	allocatePendingImage,
+	clipboardTimeout,
 	discardPendingMarkerIndex,
 	fillPendingImageBytes,
 	fillPendingImageFromPath,
 	isPendingImageFilled,
 	isPendingMarkerIndex,
+	MAX_ATTACHABLE_BYTES,
 	type PendingImageAttachment,
+	readClipboardArtifact,
 	resolvePendingImagesForSubmit as sharedResolve,
 } from "../../shared/pending-images.js";
 import { getMessagesRenderConfig } from "./render-config.js";
 
 /** Replacement token for an attached clipboard image (marker vocabulary). */
 export const IMAGE_TOKEN = "[image]";
-
-/** Mirrors image-paste's guard; larger files keep the path. */
-const MAX_ATTACHABLE_BYTES = 20 * 1024 * 1024;
 
 const MIME_BY_EXTENSION: Readonly<Record<string, string>> = Object.freeze({
 	png: "image/png",
@@ -69,7 +68,7 @@ export interface ClipboardImagePasteSurface {
 /** Test seam for the native clipboard probes. */
 export interface ClipboardImagePasteDeps {
 	hasImage?: () => boolean | null;
-	readBinary?: () => Promise<{ bytes: Uint8Array } | null>;
+	readBinary?: () => Promise<{ bytes: Uint8Array; mimeType?: string } | null>;
 }
 
 export function createClipboardImagePasteSurface(deps: ClipboardImagePasteDeps = {}): ClipboardImagePasteSurface {
@@ -92,15 +91,15 @@ export function createClipboardImagePasteSurface(deps: ClipboardImagePasteDeps =
 			// Async fill: bytes land in the registry entry before submit resolves.
 			void (async () => {
 				try {
-					const image = await readBinary();
-					if (image) {
+					const image = await clipboardTimeout(readBinary(), null);
+					if (image && image.bytes.length > 0 && image.bytes.length <= MAX_ATTACHABLE_BYTES) {
 						// Zero-copy view (offset+length explicit so Uint8Array views over a
 						// larger backing buffer encode exactly their own range — avoids a
 						// second full copy of a ~1.3MB screenshot per paste).
 						fillPendingImageBytes(
 							index,
 							Buffer.from(image.bytes.buffer, image.bytes.byteOffset, image.bytes.byteLength).toString("base64"),
-							"image/png",
+							image.mimeType ?? "image/png",
 						);
 						return;
 					}
@@ -173,28 +172,13 @@ async function readAttachable(
 		| { readFile?: (path: string) => Promise<Uint8Array>; statSize?: (path: string) => Promise<number | undefined> }
 		| undefined,
 ): Promise<{ data: string; mimeType: string } | undefined> {
-	const extension = path.split(".").pop() ?? "";
+	const extension = path.split(".").pop()?.toLowerCase() ?? "";
 	const mimeType = MIME_BY_EXTENSION[extension];
 	if (!mimeType) return undefined;
-	const readFileImpl = deps?.readFile ?? ((p: string) => readFile(p));
-	const statSizeImpl =
-		deps?.statSize ??
-		(async (p: string) => {
-			try {
-				return (await stat(p)).size;
-			} catch {
-				return undefined;
-			}
-		});
-	try {
-		const size = await statSizeImpl(path);
-		if (size === undefined || size <= 0 || size > MAX_ATTACHABLE_BYTES) return undefined;
-		const bytes = await readFileImpl(path);
-		if (bytes.length === 0 || bytes.length > MAX_ATTACHABLE_BYTES) return undefined;
-		return { data: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64"), mimeType };
-	} catch {
-		return undefined;
-	}
+	const bytes = await readClipboardArtifact(path, deps);
+	return bytes
+		? { data: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64"), mimeType }
+		: undefined;
 }
 
 function rewriteTokens(text: string, rewritten: Map<string, string>, tmpRoot?: string): string {

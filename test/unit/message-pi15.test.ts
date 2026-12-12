@@ -92,8 +92,8 @@ it("forwards the native renderer options verbatim, including injected helpers", 
 const runtime = fileURLToPath(piRuntimeRoot).replace(/\/$/, "");
 const runtimeVersion = piRuntimeVersion;
 describe("installed Pi 1.5+ artifact certification", () => {
-	it.skipIf(runtimeVersion !== "1.8.0").each(["index.js", "bundle/index.js"])(
-		"passes Pi 1.8 usage-entry redraws through the compaction delegate in %s",
+	it.skipIf(!["1.8.0", "1.9.1", "1.10.0"].includes(runtimeVersion)).each(["index.js", "bundle/index.js"])(
+		"passes Pi 1.8+ usage-entry redraws through the compaction delegate in %s",
 		async (artifact) => {
 			const host = await import(pathToFileURL(`${runtime}/dist/${artifact}`).href);
 			const mode = {
@@ -240,15 +240,15 @@ describe("installed Pi 1.5+ artifact certification", () => {
 		expect(calls).toBe(1);
 		expect(component.customRenderer).toBe(renderer);
 		expect(component.render(60).join("\n")).toContain("expand");
-		expect(component.customComponent).toBeUndefined();
-		expect(component.children.filter((child: unknown) => child === component.box)).toHaveLength(1);
-		expect(component.box.children).toHaveLength(1);
-		expect(background.mock.calls.some(([text]) => text.includes("╭"))).toBe(true);
-		expect(background.mock.calls.some(([text]) => /^ +$/.test(text))).toBe(true);
-		expect(component.box.render(60).every((line: string) => line.includes("\x1b[48;2;1;2;3m"))).toBe(true);
+		const child = component.customComponent;
+		expect(child).toBeDefined();
+		expect(component.children).toContain(child);
+		expect(component.children).not.toContain(component.box);
+		expect(background).not.toHaveBeenCalled();
+		expect(component.render(60).join("\n")).not.toContain("╭");
 		renderSpecialMessageBlock("native-custom-message", host.CustomMessageComponent.prototype.rebuild, component, []);
-		expect(component.children.filter((child: unknown) => child === component.box)).toHaveLength(1);
-		expect(component.box.children).toHaveLength(1);
+		expect(component.children).toContain(component.customComponent);
+		expect(component.children).not.toContain(component.box);
 		expect(component.customRenderer).toBe(renderer);
 	});
 	it.each([

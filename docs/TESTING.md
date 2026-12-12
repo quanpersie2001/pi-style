@@ -126,13 +126,67 @@ Thumbnail-specific checks use `test/unit/image-preview-preparation.test.ts`, `te
 
 ## Pi runtime selection
 
-CI runs the full check stages with Pi `1.6.0`, `1.7.0`, and `1.8.0` dependencies. Native-artifact suites share `test/helpers/pi-runtime.ts`; by default they use the repository install. To select another installed coding-agent package root for explicit modular/bundled suites:
+CI runs the full check stages with Pi `1.6.0`, `1.7.0`, `1.8.0`, `1.9.1`, and `1.10.0` dependencies. Native-artifact suites share `test/helpers/pi-runtime.ts`; by default they use the repository install. To select another installed coding-agent package root for explicit modular/bundled suites:
 
 ```sh
 PI_STYLE_TEST_RUNTIME_ROOT=/absolute/path/to/pi-coding-agent npm test
 ```
 
-This override does not redirect ordinary package imports or typechecking. Install the four matching Pi development packages to validate the entire project against that version. Identity-artifact tests also discover available managed/global installs and fail loudly on unrecorded identities. Both artifacts are checked independently; the package smoke only validates source-entry wiring, not an interactive terminal launch.
+This override does not redirect ordinary package imports or typechecking. Install the four matching Pi development packages to validate the entire project against that version. Identity-artifact tests certify only selected/local installs by default, so unrelated managed releases cannot change CI results. To audit all installed managed/global builds explicitly, run `PI_STYLE_DISCOVER_INSTALLED_RUNTIMES=1 npx vitest run test/integration/identity-artifacts.test.ts`; this diagnostic fails loudly on unrecorded identities. Both artifacts are checked independently; the package smoke only validates source-entry wiring, not an interactive terminal launch.
+
+## Windows and macOS platform smoke
+
+The additive `platform-smoke` CI job runs on `windows-latest` and `macos-latest` with Node 22 and the lockfile's Pi 1.10 install (`npm ci`), with a ten-minute job deadline. The Linux full five-version matrix remains unchanged. Run the same focused checks locally (explicit filenames work in PowerShell; do not use the shell-glob rendering script):
+
+```sh
+npm run typecheck
+npx vitest run test/integration/platform-smoke.test.ts test/unit/clipboard-path.test.ts test/unit/pending-image-bounds.test.ts
+npx biome check test/integration/platform-smoke.test.ts
+```
+
+The four platform integration tests exercise:
+
+- Pi's public `DefaultResourceLoader` loading the actual TypeScript source entry through its native loader and registering commands/input/lifecycle/entry renderers, without starting a session;
+- real `SettingsManager` writes interleaved with pi-style config persistence, real `proper-lockfile` synchronous lock ownership, atomic replacement/merge, bounded held-lock failure and recovery, and cleanup of temporary/lock files;
+- a real PNG artifact directly under `os.tmpdir()` attached through the extension's registered input handler, with byte-exact payload and missing-path fallback;
+- real empty/directory rejection using platform open flags, plus a deterministic stalled-reader deadline (injected promise/fake clock, **not** a claim that OS I/O is cancelled).
+
+The existing clipboard-path suite adds Windows drive/case/separator, spaces, and UNC token contracts; pending-image-bounds reuses the established size, deadline, stale-session and platform-open-flag tests. Those unit seams do not substitute for real filesystem/native loading checks. All settings/project/agent directories are temporary; the direct temp artifact uses a UUID and is removed. No test reads or writes the system clipboard, starts a model session, or uses user settings. No platform smoke test is skipped on Windows, and loader/native dependency failures fail the job rather than becoming broad fallback success.
+
+Local evidence: Darwin arm64, Node `24.13.0`, Pi `1.10.0`: **3 files / 17 tests passed**, typecheck and focused Biome passed. **Windows execution and both hosted Node 22 jobs remain pending CI**; adding a job is not evidence of a passing platform run. This bounded smoke does not cover Windows named pipes, POSIX FIFOs, cross-process lock contention, native clipboard permissions/backends, bundled/private prototype certification, full packaging, or real PTY/TUI startup/render/input. Linux suites and separate runtime/terminal validation cover their own contracts; the manual matrix below remains necessary.
+
+## Local follow-up verification
+
+The matrix below predates the four file-safety regression tests. After adding them, `npm run check` passed on Pi `1.10.0` / Node `24.13.0` (1,586 main + 17 timing tests); the six focused settings and clipboard suites passed on each of `1.6.0`, `1.7.0`, `1.8.0`, and `1.9.1` (79 tests each). These cover preserving linked settings, exclusive temporary-file creation, and rejecting linked or truncated clipboard artifacts on macOS.
+
+The follow-up ran on Darwin arm64 (Apple M1 Pro), using **all four exact-version Pi peers** in isolated runtime/source directories. Ordinary imports and typechecking resolved those packages; a runtime-environment override alone was not used. Development tools were linked separately, with independent Vitest caches.
+
+| Native Pi | Local Node | Full tests including the added platform suite | Typecheck / build |
+| --- | --- | --- | --- |
+| `1.6.0` | `24.13.0` | 1,593 passed, 6 explicit host-capability skips | passed |
+| `1.7.0` | `24.13.0` | 1,597 passed, 2 explicit host-capability skips | passed |
+| `1.8.0` | `24.13.0` | 1,599 passed after isolating the wall-clock gate | passed |
+| `1.9.1` | `22.24.0` | 1,582 main + 17 isolated timing tests passed | passed |
+| `1.10.0` | `22.24.0` | 1,582 main + 17 isolated timing tests passed | passed |
+
+Timing tests initially exceeded bounds while other Vitest files/processes were consuming CPU; this was retained as a failed observation, not an API incompatibility or an accepted pass. `npm test` now runs the non-wall-clock suites; `npm run test:perf` runs `perf-regression.test.ts` alone with one worker. Both are mandatory in `npm run check` and the Linux CI matrix. Existing timing thresholds and assertions are unchanged. Run performance validation without another concurrent test/build/benchmark process; separate commands cannot isolate the machine from unrelated applications. Focused filters remain usable via `npm test -- <filter>`. Direct `npx vitest run` and `test:watch` do not provide this isolation. Node `22.24.0` also passed the unchanged timing gate three times against Pi `1.8.0`; no threshold, assertion, warmup, or sampling adjustment was needed.
+
+### Real PTY/TUI smoke
+
+Local terminal evidence: tmux `3.6a`, real pseudo-terminals, native **bundled Pi `1.10.0` CLI**, regular and fullscreen modes. Agent/project directories were temporary; startup was offline, MCP/discovered extensions/context files were disabled, and no inference/provider request was made. A temporary proxy allowed removal/re-addition on `/reload`; a second temporary witness command counted pi-style-marked prototype wrappers on the actual host classes and read the active theme/editor factory.
+
+Observed:
+
+- Initial startup: 11 wrappers, styled editor, `titanium`; native saved theme remained `dark`.
+- Reload: 11 wrappers, styled editor, native theme `dark`, matching startup-only auto-theme policy.
+- Live disable: zero wrappers/native editor; re-enable: 11 wrappers/styled editor.
+- Persist-disabled reload and removed-proxy reload: zero wrappers/native editor. Re-add/reload: 11 wrappers/styled editor. No private wrapper was left behind on removal.
+- Regular-mode Unicode input survived resize from 120 to 80 columns and remained editable.
+- Fullscreen loaded a synthetic, persisted three-read session with an unsupported-image warning on the **second member**. The warning appeared once in the collapsed turn and expanded output; Ctrl+O, real command autocomplete, and resize at 100/80/40 columns did not crash. Narrow-screen viewport visibility is not proof that off-screen history is absent.
+- Both processes exited through Ctrl+D with status 0; stderr was empty. Only the isolated tmux server was stopped.
+- Native macOS clipboard helper loaded and an image-only read reported **no image**. No clipboard text/image content was logged, and the system clipboard was not modified.
+
+This is actual PTY/input/lifecycle coverage, **not** graphical pixel/font/color sign-off in Ghostty/iTerm2/Kitty/WezTerm or Windows Terminal. tmux does not establish inline Kitty-image rendering support. A real system-clipboard image paste remains unverified because no image was present; controlled PNG artifact attachment is covered separately. Hosted Windows/macOS jobs are still pending CI.
 
 ## Manual terminal matrix
 

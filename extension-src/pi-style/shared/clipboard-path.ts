@@ -45,9 +45,18 @@ export function clipboardPathRegex(tmpRoot: string = tmpdir()): RegExp {
 	const cached = clipboardPathRegexCache.get(tmpRoot);
 	if (cached) return cached;
 	const exts = CLIPBOARD_IMAGE_EXTENSIONS.join("|");
+	const windows = /^[a-zA-Z]:[\\/]|^\\\\/.test(tmpRoot);
+	const rootPattern = windows
+		? tmpRoot
+				.replace(/[\\/]+$/, "")
+				.split(/[\\/]/)
+				.map(escapeRegExp)
+				.join("[\\\\/]")
+		: escapeRegExp(tmpRoot.replace(/\/$/, ""));
+	const separator = windows ? "[\\\\/]" : "/";
 	const regex = new RegExp(
-		`(?<![a-zA-Z0-9])(${escapeRegExp(tmpRoot)}/pi-clipboard-${UUID_PATTERN}\\.(${exts}))(?![a-zA-Z0-9])`,
-		"g",
+		`(?<![a-zA-Z0-9/\\\\])(${rootPattern}${separator}pi-clipboard-${UUID_PATTERN}\\.(${exts}))(?![a-zA-Z0-9/\\\\])`,
+		windows ? "gi" : "g",
 	);
 	if (clipboardPathRegexCache.size >= CLIPBOARD_PATH_REGEX_CACHE_MAX) {
 		const oldest = clipboardPathRegexCache.keys().next().value;
@@ -70,7 +79,7 @@ export function __regexCacheSizeForTest(): number {
 /** True when the whole string is exactly one clipboard-paste path token —
  *  the shape Pi's handleClipboardPaste passes to insertTextAtCursor. */
 export function isSingleClipboardImagePath(text: string, tmpRoot?: string): boolean {
-	if (!text || /\s/.test(text)) return false;
+	if (!text) return false;
 	const match = text.match(clipboardPathRegex(tmpRoot ?? tmpdir()));
 	return match !== null && match.length === 1 && match[0] === text;
 }

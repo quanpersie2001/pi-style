@@ -49,8 +49,17 @@ function noteNativeExpansion(instance: object, context: unknown): void {
  * blank margin after the batch panel). updateDisplay resets hideComponent on
  * every pass; the wrapper re-applies it on each dispatch.
  */
-function hideBatchMember(instance: object): void {
-	(instance as { hideComponent?: boolean }).hideComponent = true;
+function updateBatchMemberVisibility(instance: object, component: unknown, result?: unknown): void {
+	const host = instance as { toolName?: unknown; hideComponent?: boolean };
+	if (component === EMPTY_BATCH_COMPONENT) host.hideComponent = true;
+	else if (
+		host.toolName === "read" &&
+		(result as { details?: { imageUnsupportedByModel?: unknown } } | undefined)?.details?.imageUnsupportedByModel
+	) {
+		// A quiet call may already have hidden this row. Its semantic result
+		// warning must remain visible independently of batch/turn membership.
+		host.hideComponent = false;
+	}
 }
 
 type ToolContainer = { paddingX: number; paddingY: number; setBgFn(fn: (text: string) => string): void };
@@ -533,7 +542,11 @@ export function createToolDecorationOwner(snapshot: Partial<ToolDecorationSnapsh
 					const component = bridge.invoke(this, rendererArgs, boxed, restoreShell);
 					if (boxed) {
 						neutralize(instance);
-						if (component === EMPTY_BATCH_COMPONENT) hideBatchMember(instance);
+						updateBatchMemberVisibility(
+							instance,
+							component,
+							subtype === "tool-result-renderer" ? rendererArgs[0] : undefined,
+						);
 					}
 					return component;
 				};
@@ -561,7 +574,7 @@ export function createToolDecorationOwner(snapshot: Partial<ToolDecorationSnapsh
 							// collapsed turn member (or quiet batch member) returns the
 							// singleton and must be hidden, or Pi leaves a stray native
 							// placeholder row per block after the collapse.
-							if (component === EMPTY_BATCH_COMPONENT) hideBatchMember(instance);
+							updateBatchMemberVisibility(instance, component);
 							return component;
 						};
 					return (result: unknown, options: unknown, theme: unknown, context: unknown) => {
@@ -575,7 +588,7 @@ export function createToolDecorationOwner(snapshot: Partial<ToolDecorationSnapsh
 							context as never,
 						);
 						neutralize(instance);
-						if (component === EMPTY_BATCH_COMPONENT) hideBatchMember(instance);
+						updateBatchMemberVisibility(instance, component, result);
 						return component;
 					};
 				}
@@ -608,7 +621,11 @@ export function createToolDecorationOwner(snapshot: Partial<ToolDecorationSnapsh
 									);
 								})();
 					neutralize(instance);
-					if (component === EMPTY_BATCH_COMPONENT) hideBatchMember(instance);
+					updateBatchMemberVisibility(
+						instance,
+						component,
+						subtype === "tool-result-renderer" ? rendererArgs[0] : undefined,
+					);
 					return component;
 				};
 			}

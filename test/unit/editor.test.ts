@@ -297,7 +297,7 @@ describe("styled editor renderer", () => {
 		}
 	});
 
-	it("keeps autocomplete on a single native render call at the outer width", () => {
+	it("keeps autocomplete on a single native render call at the decorated inner width", () => {
 		const editor = new StyledEditor(fakeTui(), fakeTheme(), fakeKeys(), {
 			config: normalizeConfig({ editor: { style: "dock", frame: "rounded" } }),
 			snapshot: {},
@@ -313,7 +313,7 @@ describe("styled editor renderer", () => {
 			(editor as unknown as { autocompleteState?: unknown }).autocompleteState = { active: true };
 			editor.render(80);
 			expect(spy).toHaveBeenCalledTimes(1);
-			expect(spy.mock.calls[0]).toEqual([80]);
+			expect(spy.mock.calls[0]).toEqual([74]);
 		} finally {
 			spy.mockRestore();
 		}

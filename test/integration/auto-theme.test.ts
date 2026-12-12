@@ -29,24 +29,82 @@ describe("pi-style auto theme", () => {
 		}
 	});
 
-	const startCoordinator = async (host: FakePiHost, config: unknown) => {
+	const startCoordinator = async (host: FakePiHost, config: unknown, reason = "startup") => {
 		const settings = injectedSettings(config);
 		const coordinator = createPiStyleSessionCoordinator(host.extensionApi, {
 			filePort: settings.port,
 			paths: settings.paths,
 		});
-		await coordinator.start({ reason: "startup" }, host.extensionContext);
+		await coordinator.start({ reason }, host.extensionContext);
 		return coordinator;
 	};
 
-	it("auto-applies titanium at TUI session start when the active theme differs", async () => {
+	it.each(["reload", "new", "resume", "fork"] as const)(
+		"leaves %s themes to later handlers and the native post-bind reset without scheduled writes",
+		async (reason) => {
+			const dark = createFakeTheme({ name: "dark" });
+			const titanium = createFakeTheme({ name: "titanium" });
+			const userTheme = createFakeTheme({ name: "user-choice" });
+			const host = new FakePiHost({ themeName: "dark", themes: { dark, titanium } });
+			const initialTheme = host.theme;
+			const setTheme = vi.spyOn(host.extensionContext.ui, "setTheme");
+			const settings = injectedSettings({});
+			const coordinator = createPiStyleSessionCoordinator(host.extensionApi, {
+				filePort: settings.port,
+				paths: settings.paths,
+			});
+			host.extensionApi.on("session_start", (event, ctx) => coordinator.start(event, ctx));
+			host.extensionApi.on("session_start", async () => {
+				await new Promise((resolve) => setTimeout(resolve, 25));
+				host.theme = userTheme;
+			});
+			const rebind = host.emit("session_start", { type: "session_start", reason });
+			await vi.advanceTimersByTimeAsync(0);
+			expect(host.theme).toBe(initialTheme);
+			expect(setTheme).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(25);
+			await rebind;
+			expect(host.theme).toBe(userTheme);
+			// Native Pi applies the saved theme only after all handlers settle.
+			host.theme = dark;
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(host.theme).toBe(dark);
+			host.theme = userTheme;
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(host.theme).toBe(userTheme);
+			expect(setTheme).not.toHaveBeenCalled();
+			coordinator.shutdown("quit");
+		},
+	);
+
+	it("does not carry startup theme ownership into a later TUI rebind", async () => {
+		const dark = createFakeTheme({ name: "dark" });
+		const titanium = createFakeTheme({ name: "titanium" });
+		const host = new FakePiHost({ themeName: "dark", themes: { dark, titanium } });
+		const coordinator = await startCoordinator(host, {});
+		expect(host.setThemeCalls).toEqual(["titanium"]);
+		coordinator.shutdown("resume");
+		await coordinator.start({ reason: "resume" }, host.extensionContext);
+		host.theme = dark;
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(host.theme).toBe(dark);
+		expect(host.setThemeCalls).toEqual(["titanium"]);
+		coordinator.shutdown("quit");
+	});
+
+	it("auto-applies titanium only at initial TUI startup when the active theme differs", async () => {
 		const host = new FakePiHost({
 			themeName: "dark",
 			themes: { dark: createFakeTheme({ name: "dark" }), titanium: createFakeTheme({ name: "titanium" }) },
 		});
+		const setTheme = vi.spyOn(host.extensionContext.ui, "setTheme");
 		const coordinator = await startCoordinator(host, {});
+		expect(setTheme).toHaveBeenCalledWith(host.theme);
+		expect(typeof setTheme.mock.calls[0]?.[0]).toBe("object");
 		expect(host.setThemeCalls).toEqual(["titanium"]);
 		expect(host.theme.name).toBe("titanium");
+		vi.advanceTimersByTime(1000);
+		expect(setTheme).toHaveBeenCalledTimes(1);
 		coordinator.shutdown();
 	});
 
@@ -56,6 +114,7 @@ describe("pi-style auto theme", () => {
 			themes: { titanium: createFakeTheme({ name: "titanium" }) },
 		});
 		const coordinator = await startCoordinator(host, {});
+		vi.advanceTimersByTime(0);
 		expect(host.setThemeCalls).toEqual([]);
 		expect(host.theme.name).toBe("titanium");
 		coordinator.shutdown();
@@ -67,6 +126,7 @@ describe("pi-style auto theme", () => {
 			themes: { dark: createFakeTheme({ name: "dark" }), titanium: createFakeTheme({ name: "titanium" }) },
 		});
 		const coordinator = await startCoordinator(host, { theme: { autoApply: "off" } });
+		vi.advanceTimersByTime(0);
 		expect(host.setThemeCalls).toEqual([]);
 		expect(host.theme.name).toBe("dark");
 		coordinator.shutdown();
@@ -80,9 +140,26 @@ describe("pi-style auto theme", () => {
 			themes: { dark: createFakeTheme({ name: "dark" }) },
 		});
 		const coordinator = await startCoordinator(host, {});
+		vi.advanceTimersByTime(0);
 		expect(host.setThemeCalls).toEqual([]);
 		expect(host.theme.name).toBe("dark");
 		coordinator.shutdown();
+	});
+
+	it("ignores Pi settings-level light/dark pairs rather than saving or guessing", async () => {
+		const host = new FakePiHost({
+			themeName: "dark",
+			themes: {
+				dark: createFakeTheme({ name: "dark" }),
+				"titanium-light": createFakeTheme({ name: "titanium-light" }),
+				titanium: createFakeTheme({ name: "titanium" }),
+			},
+		});
+		const coordinator = await startCoordinator(host, { theme: { autoApply: "titanium-light/titanium" } });
+		vi.advanceTimersByTime(0);
+		expect(host.setThemeCalls).toEqual([]);
+		expect(host.theme.name).toBe("dark");
+		coordinator.shutdown("quit");
 	});
 
 	it("keeps non-TUI sessions untouched", async () => {
@@ -92,6 +169,7 @@ describe("pi-style auto theme", () => {
 			themes: { dark: createFakeTheme({ name: "dark" }), titanium: createFakeTheme({ name: "titanium" }) },
 		});
 		const coordinator = await startCoordinator(host, {});
+		vi.advanceTimersByTime(0);
 		expect(host.setThemeCalls).toEqual([]);
 		expect(host.theme.name).toBe("dark");
 		coordinator.shutdown();

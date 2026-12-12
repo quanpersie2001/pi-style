@@ -86,8 +86,8 @@ export default function piStyleExtension(pi: ExtensionAPI): void {
 	pi.registerFlag("color", { type: "string", description: "Initial editor border color (#RGB or #RRGGBB)" });
 	const coordinator = createPiStyleSessionCoordinator(pi, compatibilityTestHooks);
 	registerPiStyleCommand(pi, coordinator.app);
-	registerTeammateMessageRenderers(pi);
-	registerTeammateToolRenderers(pi);
+	registerTeammateMessageRenderers(pi, coordinator.teammateMessagesEnabled);
+	registerTeammateToolRenderers(pi, coordinator.teammateToolsEnabled);
 	// User-prompt image previews (ADR 0008): the prompt's `images` are only
 	// available at `before_agent_start`, but appending there would place the entry
 	// above the user message because extension handlers run before the UI handles
@@ -309,14 +309,10 @@ export default function piStyleExtension(pi: ExtensionAPI): void {
 			coordinator.app.update({ ...usagePatch(ctx) }, "delayed-retry", { refreshContextUsage: true });
 		}
 	});
-	pi.on("user_bash", (_event, ctx) => {
-		coordinator.app.runtime.current?.invalidateGit();
-		coordinator.app.update({ ...usagePatch(ctx) }, "delayed-retry", { refreshContextUsage: true });
-	});
-	pi.on("session_shutdown", (_event, ctx) => {
+	pi.on("session_shutdown", (event, ctx) => {
 		clearPendingImagePreview();
 		resetUsageFromSessionCache(ctx.sessionManager);
 		resetTeammateRuns();
-		coordinator.shutdown();
+		coordinator.shutdown(event.reason);
 	});
 }

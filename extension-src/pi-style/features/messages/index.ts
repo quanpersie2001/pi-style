@@ -136,88 +136,15 @@ function matchesBackgroundCode(value: number): boolean {
 }
 
 /**
- * Width of a string whose visible content is printable ASCII carrying only
- * escapes pi-tui recognizes (CSI ending in m/G/K/H/J, OSC/APC ending in BEL or
- * ST) — computed in one scan, no Intl.Segmenter pass. Returns undefined whenever
- * the string can leave that domain (tabs, controls, non-ASCII, or
- * unrecognized/unterminated escapes); callers then delegate to `visibleWidth`,
- * which makes the result provably identical to pi-tui's while skipping grapheme
- * segmentation for the streaming-hot line shapes. The escape scan mirrors
- * pi-tui's `extractAnsiCode` exactly (including tab-in-sequence handling, since
- * pi-tui replaces tabs before scanning but still consumes the same sequence).
- */
-function certifiedAsciiWidth(value: string): number | undefined {
-	let width = 0;
-	let index = 0;
-	const length = value.length;
-	while (index < length) {
-		const code = value.charCodeAt(index);
-		if (code === 0x1b) {
-			const next = index + 1 < length ? value.charCodeAt(index + 1) : -1;
-			if (next === 0x5b) {
-				// CSI: pi-tui consumes through the first m/G/K/H/J byte.
-				let scan = index + 2;
-				while (scan < length) {
-					const terminator = value.charCodeAt(scan);
-					if (
-						terminator === 0x6d || // m
-						terminator === 0x47 || // G
-						terminator === 0x4b || // K
-						terminator === 0x48 || // H
-						terminator === 0x4a // J
-					) {
-						index = scan + 1;
-						break;
-					}
-					scan++;
-				}
-				if (scan >= length) return undefined; // unterminated: pi-tui emits the ESC visibly
-				continue;
-			}
-			if (next === 0x5d || next === 0x5f) {
-				// OSC/APC: consumed through BEL or ST (ESC \).
-				let scan = index + 2;
-				let end = -1;
-				while (scan < length) {
-					const terminator = value.charCodeAt(scan);
-					if (terminator === 0x07) {
-						end = scan + 1;
-						break;
-					}
-					if (terminator === 0x1b && scan + 1 < length && value.charCodeAt(scan + 1) === 0x5c) {
-						end = scan + 2;
-						break;
-					}
-					scan++;
-				}
-				if (end < 0) return undefined; // unterminated: delegate
-				index = end;
-				continue;
-			}
-			return undefined; // any other escape form: delegate
-		}
-		if (code < 0x20 || code > 0x7e) return undefined; // tab/control/non-ASCII: delegate
-		width++;
-		index++;
-	}
-	return width;
-}
-
-/** visibleWidth with a single-scan fast path; identical results, cheaper for streaming-hot lines. */
-function certifiedVisibleWidth(value: string): number {
-	return certifiedAsciiWidth(value) ?? visibleWidth(value);
-}
-
-/**
  * Memoized prefix width: the prefix (typically non-ASCII, e.g. "│ ") always
- * delegates to pi-tui's visibleWidth, and the streaming-hot unique lines evict
- * it from pi-tui's internal FIFO width cache, re-segmenting it every pass.
+ * delegates to pi-tui's visibleWidth. Memoizing this invariant avoids repeated
+ * scans without duplicating native ANSI/Unicode width logic.
  * visibleWidth is pure, so a one-entry memo is exactly equivalent.
  */
 let prefixWidthMemo: { prefix: string; width: number } | undefined;
 function prefixWidthOf(prefix: string): number {
 	if (prefixWidthMemo?.prefix === prefix) return prefixWidthMemo.width;
-	const width = certifiedVisibleWidth(prefix);
+	const width = visibleWidth(prefix);
 	prefixWidthMemo = { prefix, width };
 	return width;
 }
@@ -324,7 +251,7 @@ function getLineAnalysis(line: string): LineAnalysis {
 		: undefined;
 	const hasOscStart = line.startsWith(OSC133_ZONE_START);
 	const analysis: LineAnalysis = {
-		visibleWidth: certifiedVisibleWidth(line),
+		visibleWidth: visibleWidth(line),
 		hasContent: hasContent(line),
 		oscEnvelope: hasOscStart ? extractOscEnvelope(line) : undefined,
 		hasOscStart,
@@ -332,7 +259,7 @@ function getLineAnalysis(line: string): LineAnalysis {
 		isBackgroundWrapped,
 		backgroundAnsi,
 		backgroundBody,
-		backgroundBodyWidth: backgroundBody === undefined ? undefined : certifiedVisibleWidth(backgroundBody),
+		backgroundBodyWidth: backgroundBody === undefined ? undefined : visibleWidth(backgroundBody),
 	};
 	lineAnalysisCache.set(line, analysis);
 	if (lineAnalysisCache.size > MAX_LINE_ANALYSIS_ENTRIES) {
@@ -646,7 +573,7 @@ function prefixNative(
 			analyses[index],
 		),
 	);
-	if (!decorated.every((line) => certifiedVisibleWidth(line) <= width)) return undefined;
+	if (!decorated.every((line) => visibleWidth(line) <= width)) return undefined;
 	if (!analyses.every((analysis) => analysis.visibleWidth <= bodyWidth)) return undefined;
 	return decorated;
 }

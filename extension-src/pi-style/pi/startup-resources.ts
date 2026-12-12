@@ -51,15 +51,14 @@ export function toolSourceLabel(sourceInfo: SourceInfo | undefined): string {
 /**
  * Map registered tools to the bounded `{ source, name }` shape used by the
  * startup tools panel. When Pi reports active tool names, only those are kept;
- * an empty/absent active list keeps all registered tools so the panel is not
- * silently empty. Returns undefined when there is nothing to show.
+ * an absent active list keeps all registered tools. An empty list is authoritative. Returns undefined when there is nothing to show.
  */
 export function collectToolDetails(
 	activeNames: readonly string[] | undefined,
 	tools: readonly ToolInfo[] | undefined,
 ): { source: string; name: string }[] | undefined {
 	if (!tools || tools.length === 0) return undefined;
-	const activeSet = activeNames && activeNames.length > 0 ? new Set(activeNames) : undefined;
+	const activeSet = activeNames === undefined ? undefined : new Set(activeNames);
 	const details: { source: string; name: string }[] = [];
 	for (const tool of tools) {
 		if (typeof tool?.name !== "string" || tool.name.trim().length === 0) continue;

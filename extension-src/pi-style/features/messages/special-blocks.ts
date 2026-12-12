@@ -367,39 +367,18 @@ function attachCustomMessageBlock(instance: MessageBlockInstance, block: unknown
 }
 
 function patchCustomMessage(instance: MessageBlockInstance, original: () => void, theme: BoxTheme): boolean {
-	// Let the host supply renderer options (including its runtime-local keybinding
-	// helpers). Intercept only the returned component, not the options contract.
-	const renderer = instance.customRenderer;
-	let rendered: Component | undefined;
-	if (typeof renderer === "function") {
-		instance.customRenderer = function (this: unknown, ...args: unknown[]) {
-			const component = Reflect.apply(renderer, this, args);
-			if (!component || typeof component.render !== "function") return undefined;
-			rendered = renderBoxedMessageBlock(theme, {
-				kind: "Custom",
-				title: typeof instance.message?.customType === "string" ? instance.message.customType : "Custom",
-				body: (width) => component.render(width),
-				icon: "⊟",
-				hasDivider: "auto",
-				cache: false,
-			});
-			return rendered;
-		};
-		try {
-			original();
-		} finally {
-			instance.customRenderer = renderer;
-		}
+	// Native attachment preserves the renderer's mouse geometry, invalidation,
+	// and other component behavior. Only style the generic fallback.
+	if (typeof instance.customRenderer === "function") {
+		original();
+		if (instance.customComponent) return true;
 	}
-	// Remove native's temporary direct attachment before reparenting the shell
-	// into the Box that owns customMessageBg and its padding fill.
 	// Remove previous content component
 	if (instance.customComponent) {
 		instance.removeChild(instance.customComponent);
 		instance.customComponent = undefined;
 	}
 	if (instance.box) instance.removeChild(instance.box);
-	if (rendered) return attachCustomMessageBlock(instance, rendered);
 
 	// The boxed shell owns its boundary; the native customMessageBg fill stays.
 

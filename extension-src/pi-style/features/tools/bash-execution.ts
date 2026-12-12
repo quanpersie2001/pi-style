@@ -21,7 +21,6 @@ import {
 	boxWidth,
 	formatBoxedRunningStatus,
 	getToolHeaderGlyph,
-	themeCacheKey,
 } from "../../shared/box.js";
 import { getThemeExtra } from "../../shared/theme-extras.js";
 
@@ -33,11 +32,6 @@ export function setBashExecutionTheme(theme: BoxTheme | undefined): void {
 }
 
 /** Structural view of the native BashExecutionComponent as used by the patch. */
-interface BashExecutionRenderCache {
-	key: string;
-	lines: string[];
-}
-
 interface BashExecutionInstance {
 	command: string;
 	status: "running" | "cancelled" | "error" | "complete";
@@ -46,7 +40,6 @@ interface BashExecutionInstance {
 	contentContainer: { render(width: number): string[] };
 	/** Wall-clock start captured on the first boxed render for the live `◌ Running · Ns` footer. */
 	piStyleStart?: number;
-	piStyleRenderCache?: BashExecutionRenderCache;
 }
 
 const TOP_LEFT = "╭";
@@ -79,7 +72,7 @@ function bashBoxTitle(theme: BoxTheme, host: BashExecutionInstance): string {
 /** Bottom-border label: live running status with elapsed, or the terminal state. */
 function bashBoxFooter(theme: BoxTheme, host: BashExecutionInstance): string {
 	if (host.status === "running") {
-		const elapsed = typeof host.piStyleStart === "number" ? (Date.now() - host.piStyleStart) / 1000 : undefined;
+		const elapsed = typeof host.piStyleStart === "number" ? Date.now() - host.piStyleStart : undefined;
 		return formatBoxedRunningStatus(theme, elapsed);
 	}
 	if (host.status === "cancelled") return theme.fg("warning", "Cancelled");
@@ -102,8 +95,6 @@ export function renderBashExecutionBox(instance: unknown, args: unknown[]): stri
 	try {
 		if (host.piStyleStart === undefined) host.piStyleStart = Date.now();
 		const renderedWidth = boxWidth(width);
-		const cacheKey = `${themeCacheKey(theme)}|${getToolHeaderGlyph()}|${width}|${host.status}|${host.exitCode ?? ""}|${host.expanded ?? false}|${host.command}`;
-		if (host.status !== "running" && host.piStyleRenderCache?.key === cacheKey) return host.piStyleRenderCache.lines;
 		const inner = boxInnerWidth(renderedWidth);
 		// The box owns its status tint (box ⇒ background) and, on failure, its
 		// frame color; the leading spacer line sits outside the frame and stays
@@ -133,7 +124,6 @@ export function renderBashExecutionBox(instance: unknown, args: unknown[]): stri
 			),
 		];
 		const tinted = [spacer ?? "", ...applyBgTint(theme, bgName, boxLines)];
-		if (host.status !== "running") host.piStyleRenderCache = { key: cacheKey, lines: tinted };
 		return tinted;
 	} catch {
 		return undefined;

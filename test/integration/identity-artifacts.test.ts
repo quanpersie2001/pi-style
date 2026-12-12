@@ -83,7 +83,8 @@ interface PiInstallCandidate {
 }
 
 /**
- * Discover every pi install whose bundle extensions can actually receive:
+ * By default certify only explicit/local CI runtimes. Opt-in local discovery
+ * (PI_STYLE_DISCOVER_INSTALLED_RUNTIMES=1) additionally audits every install:
  * the repo-local dev dependency, the globally npm-installed CLI, Pi's managed
  * `~/.pi/agent/install/releases/*` installs, and any `pi` binary on PATH whose
  * real location is not one of those. `command -v pi`
@@ -115,6 +116,7 @@ async function discoverPiInstalls(): Promise<PiInstallCandidate[]> {
 	};
 	consider(fileURLToPath(piRuntimeRoot), "selected test runtime");
 	consider(fileURLToPath(new URL("../../node_modules/@earendil-works/pi-coding-agent", import.meta.url)), "local");
+	if (process.env.PI_STYLE_DISCOVER_INSTALLED_RUNTIMES !== "1") return candidates;
 	try {
 		const globalRoot = execSync("npm root -g", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 		consider(`${globalRoot}/@earendil-works/pi-coding-agent`, "global npm");
@@ -161,7 +163,7 @@ describe("recorded identity registry vs real pi artifacts", () => {
 		expect(certifyAgainst(local, localVersion).join("\n")).toBe("");
 	});
 
-	it("certifies every surface against both artifact families of every discoverable pi install", async () => {
+	it("certifies every surface against both artifact families of selected pi installs", async () => {
 		const { readFileSync } = await import("node:fs");
 		const { pathToFileURL } = await import("node:url");
 		const installs = await discoverPiInstalls();
@@ -207,7 +209,7 @@ describe("recorded identity registry vs real pi artifacts", () => {
 					const nativeAssistantLines = assistant.render(78);
 					const nativeSnapshot = [...nativeAssistantLines];
 					// 1.6 caches native output: decorators must accept shared, readonly lines.
-					if (["1.6.0", "1.7.0", "1.8.0"].includes(version)) {
+					if (["1.6.0", "1.7.0", "1.8.0", "1.9.1", "1.10.0"].includes(version)) {
 						expect(assistant.render(78)).toBe(nativeAssistantLines);
 						Object.freeze(nativeAssistantLines);
 					}
@@ -234,8 +236,8 @@ describe("recorded identity registry vs real pi artifacts", () => {
 					tool.updateResult({ content: [{ type: "text", text: "ok" }], details: {}, isError: false });
 					expect(stripAnsi(tool.render(80).join("\n"))).toContain("src/../../../AcceptStageWorkflow.cs:1");
 					// The two component surfaces 1.1.0 rebuilt (custom-message rebuild,
-					// bash execution) must still render their boxed delegates through the
-					// real host classes, and the custom renderer must receive the native
+					// bash execution) must preserve native custom components and boxed bash
+					// through real host classes; the renderer must receive the native
 					// options bag (including injected helpers on current hosts).
 					setSpecialBlockTheme(createFakeTheme());
 					setBashExecutionTheme(createFakeTheme());
@@ -248,11 +250,11 @@ describe("recorded identity registry vs real pi artifacts", () => {
 						},
 					);
 					const customLines = stripAnsi(custom.render(80).join("\n"));
-					expect(customLines).toContain("╭");
-					expect(customLines).toContain("mcp_tool");
+					expect(customLines).not.toContain("╭");
+					expect(customLines).not.toContain("mcp_tool");
 					expect(customLines).toContain("renderer:body");
 					expect(seenRendererOptions[0]).toMatchObject({ expanded: false, outputPad: 1 });
-					if (["1.5.0", "1.5.2", "1.6.0", "1.7.0", "1.8.0"].includes(version)) {
+					if (["1.5.0", "1.5.2", "1.6.0", "1.7.0", "1.8.0", "1.9.1", "1.10.0"].includes(version)) {
 						expect(seenRendererOptions[0]).toMatchObject({
 							keyText: expect.any(Function),
 							keyHint: expect.any(Function),

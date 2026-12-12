@@ -302,9 +302,6 @@ function fastTruncateText(text: string, width: number, ellipsis = TRUNCATE_ELLIP
 }
 
 export function safeVisibleWidth(text: string): number {
-	const fastWidth = knownVisibleWidth(text);
-	if (fastWidth) return fastWidth.visibleWidth;
-	if (text === TRUNCATE_ELLIPSIS) return 1;
 	return tuiVisibleWidth(text);
 }
 

@@ -23,6 +23,7 @@ interface UsageContribution extends UsageTotals {
 }
 
 interface SessionUsageCacheState {
+	lastBashId: string | undefined;
 	processedLength: number;
 	lastEntryId: string | undefined;
 	lastEntryRef: SessionEntry | undefined;
@@ -59,6 +60,7 @@ export function usageFromSession(session: SessionUsageSource): UsageSnapshot | u
 	if (entries.length === 0) {
 		state.cacheHits++;
 		state.processedLength = 0;
+		state.lastBashId = undefined;
 		state.lastEntryId = undefined;
 		state.lastEntryRef = undefined;
 		state.lastContribution = emptyContribution();
@@ -104,6 +106,12 @@ export function usageFromSession(session: SessionUsageSource): UsageSnapshot | u
 	return state.cached;
 }
 
+/** Last finalized direct-bash entry; refreshed outside render with the usage cursor. */
+export function bashRevisionFromSession(session: SessionUsageSource): string | undefined {
+	usageFromSession(session);
+	return usageCache.get(session)?.lastBashId;
+}
+
 export function resetUsageFromSessionCache(session?: SessionUsageSource): void {
 	if (session) {
 		usageCache.delete(session);
@@ -126,6 +134,7 @@ export function getUsageFromSessionCacheStats(session: SessionUsageSource): Sess
 
 function createState(): SessionUsageCacheState {
 	return {
+		lastBashId: undefined,
 		processedLength: 0,
 		lastEntryId: undefined,
 		lastEntryRef: undefined,
@@ -141,6 +150,7 @@ function createState(): SessionUsageCacheState {
 
 function rebuildFrom(entries: readonly SessionEntry[], state: SessionUsageCacheState): void {
 	state.rebuilds++;
+	state.lastBashId = undefined;
 	state.processedLength = 0;
 	state.lastEntryId = undefined;
 	state.lastEntryRef = undefined;
@@ -163,6 +173,7 @@ function refreshTailEntry(entry: SessionEntry, state: SessionUsageCacheState): v
 }
 
 function appendEntry(entry: SessionEntry, state: SessionUsageCacheState): void {
+	if (entry.type === "message" && entry.message.role === "bashExecution") state.lastBashId = entry.id;
 	const contribution = usageContribution(entry);
 	addContribution(state.totals, contribution);
 	state.processedLength++;

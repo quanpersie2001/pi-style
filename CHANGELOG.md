@@ -1,5 +1,21 @@
 # Changelog
 
+## [Unreleased]
+
+### Bug Fixes
+
+- Support Pi 1.9.1 and 1.10.0 with audited modular/bundled identities, matching development dependencies, and a five-version CI matrix; keep installed-runtime discovery opt-in.
+- Protect settings transactions with native-compatible filesystem locking; recover queued writes after failures and reject unsafe command paths and inherited configuration keys.
+- Fix editor mouse coordinates and autocomplete input/cursor wrapping.
+- Make clipboard IDs session-reset safe, bound input waits and nonblocking artifact reads, preserve draft ownership during async artifact conversion, recognize Windows paths, and use modern native clipboard capabilities.
+- Reconcile live feature authorization, hidden-thinking state, per-surface diagnostics, and initial-startup-only session theme application (native Pi owns rebind themes); restore owned patches on reload/removal.
+- Preserve custom-component interaction and unsupported-image read warnings; fix direct-bash elapsed units, stale frame caching, and completion-driven Git refresh.
+- Bound persisted image previews and validate worker responses without changing model attachments.
+
+### Testing
+
+- Remeasure Pi 1.10 width/streaming hot paths; remove duplicate width scanners while retaining specialized truncation and streaming coalescing.
+
 ## [0.5.21] - 2026-12-03
 
 ### Bug Fixes

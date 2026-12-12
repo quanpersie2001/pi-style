@@ -1221,7 +1221,7 @@ describe("special message blocks", () => {
 			3,
 		);
 		const lines = component.render(80);
-		expect(lines.join("\n")).toContain("╭");
+		expect(lines.join("\n")).not.toContain("╭");
 		expect(lines.join("\n")).toContain("renderer:ignored");
 		assertFit(lines, 80);
 		expect(seenOptions[0]).toEqual({

@@ -127,8 +127,95 @@ for (const entry of ["dist/index.js", "dist/bundle/index.js"]) {
 				set,
 				start: () => host.sessionStart(),
 				restore: () => host.sessionShutdown(),
+				handoff: () => host.emit("session_shutdown", { type: "session_shutdown", reason: "resume" }),
 			};
 		}
+
+		it.each([false, true])(
+			"preserves unsupported-image warnings once through public Main rows (expanded=%s)",
+			async (expanded) => {
+				const h = await setup();
+				await h.start();
+				try {
+					const row = h.make("read", "image");
+					row.updateResult({
+						content: [{ type: "image", data: "", mimeType: "image/png" }],
+						details: { imageUnsupportedByModel: "model-X" },
+						isError: false,
+					});
+					row.setExpanded(expanded);
+					for (let repaint = 0; repaint < 2; repaint++) {
+						expect(
+							visible([row])
+								.join("\n")
+								.match(/\[model-X does not support images; it saw a placeholder instead\]/g),
+						).toHaveLength(1);
+						row.invalidate();
+					}
+				} finally {
+					await h.restore();
+				}
+			},
+		);
+
+		it.each([false, true])(
+			"keeps a nonleader read warning visible across batch and ended-turn collapse (merged=%s)",
+			async (merged) => {
+				const h = await setup();
+				await h.start();
+				try {
+					await h.set("messages.mergedTurnSummary", String(merged));
+					const members = [0, 1, 2].map((i) => ({
+						name: "read",
+						id: `warning-${i}`,
+						arguments: { path: `image-${i}.png` },
+					}));
+					const outputs = members.map((_, i) => ({
+						content: [{ type: "image", data: "", mimeType: "image/png" }],
+						details: i === 1 ? { imageUnsupportedByModel: "model-X" } : {},
+						isError: false,
+					}));
+					const tools = members.map((member, i) => {
+						const tool = h.make("read", member.id);
+						tool.updateResult(outputs[i]);
+						return tool;
+					});
+					const assertWarning = () => {
+						for (const tool of tools) tool.invalidate();
+						expect(
+							visible(tools)
+								.join("\n")
+								.match(/\[model-X does not support images; it saw a placeholder instead\]/g),
+						).toHaveLength(1);
+						expect(visible([tools[1]]).join("\n")).toContain("model-X");
+					};
+					assertWarning();
+					expect(visible(tools).join("\n")).toContain("Read (3)");
+					expect(tools[2].render(100)).toEqual([]);
+					turns.registerTurnFromMessage(
+						{
+							role: "assistant",
+							content: members.map((member) => ({ type: "toolCall", ...member })),
+							stopReason: "toolUse",
+							timestamp: 1,
+						} as never,
+						members.map((member, i) => ({ toolCallId: member.id, ...outputs[i] })),
+					);
+					const run = turns.finishAgentRun();
+					if (!run) throw new Error("missing image-read turn");
+					turns.invalidateTurnMembers(run);
+					assertWarning();
+					expect(tools[2].render(100)).toEqual([]);
+					for (const tool of tools) tool.setExpanded(true);
+					assertWarning();
+					for (const tool of tools) tool.setExpanded(false);
+					assertWarning();
+					expect(tools[2].render(100)).toEqual([]);
+				} finally {
+					await h.restore();
+				}
+			},
+		);
 
 		it("keeps exact detached callbacks outside certified Main decorators, including same-id rows", async () => {
 			const h = await setup();
@@ -705,7 +792,7 @@ for (const entry of ["dist/index.js", "dist/bundle/index.js"]) {
 				// Pre-bind rows have a certified retained selector bridge. A callback
 				// invoked with no row bridge (e.g. export) is not a live candidate.
 				await h.start();
-				await h.restore();
+				await h.handoff();
 				const restored = h.make("read", "restored");
 				const nativeLines = restored.render(100);
 				const definition = restored.toolDefinition;
@@ -723,7 +810,7 @@ for (const entry of ["dist/index.js", "dist/bundle/index.js"]) {
 				}
 				expect(restored.toolDefinition).toBe(definition);
 				expect(h.host.registeredTools).toEqual([]);
-				await h.restore();
+				await h.handoff();
 				expect(restored.contentBox.paddingY).toBe(1);
 				const gap = h.make("read", "restored");
 				expect(gap.render(100)).toEqual(nativeLines);
@@ -779,7 +866,7 @@ for (const entry of ["dist/index.js", "dist/bundle/index.js"]) {
 		it("replacement coordinator reactivates retained public callback definitions", async () => {
 			const h = await setup();
 			await h.start();
-			await h.restore();
+			await h.handoff();
 			const gap = h.make("read", "handoff");
 			expect(visible([gap]).join("\n")).not.toContain("Read");
 			const replacement = await h.replacement();
@@ -832,7 +919,8 @@ for (const entry of ["dist/index.js", "dist/bundle/index.js"]) {
 				);
 				legacy.markExecutionStarted();
 				legacy.invalidate();
-				expect(visible([legacy]).join("\n")).toContain("Bash");
+				expect(visible([legacy]).join("\n")).toContain("$ echo fixture");
+				expect(visible([legacy]).join("\n")).not.toContain("Bash");
 				expect(h.tickers.__getElapsedTickerDebugState()).toEqual({ trackedStates: 0, hasSharedTicker: false });
 			} finally {
 				await h.restore();

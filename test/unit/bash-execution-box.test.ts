@@ -1,5 +1,5 @@
 import { BashExecutionComponent, initTheme } from "@earendil-works/pi-coding-agent";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	renderBashExecutionBox,
 	setBashExecutionTheme,
@@ -13,6 +13,7 @@ import {
 	probePiCompatibility,
 } from "../../extension-src/pi-style/pi/compatibility-probe.js";
 import { createFakeTheme } from "../helpers/fake-theme.js";
+import { piRuntimeRoot, piRuntimeVersion } from "../helpers/pi-runtime.js";
 
 const ESC = "\x1b";
 const plain = (line: string) => line.replace(new RegExp(`${ESC}\\[[0-9;]*m`, "g"), "");
@@ -125,6 +126,44 @@ describe("boxed bash execution display", () => {
 		expect(lines.join("\n")).not.toContain("● Bash");
 	});
 
+	it("refreshes completed native content after padding, output, and invalidation changes", () => {
+		initTheme("dark", false);
+		setBashExecutionTheme(createFakeTheme());
+		const component = build();
+		component.appendOutput("before");
+		component.setComplete(0, false);
+		const render = (host: unknown) => renderBashExecutionBox(host, [80])?.map(plain);
+		const before = render(component);
+		component.setOutputPad(4);
+		component.invalidate();
+		const fresh = build();
+		fresh.appendOutput("before");
+		fresh.setComplete(0, false);
+		fresh.setOutputPad(4);
+		expect(render(component)).toEqual(render(fresh));
+		expect(render(component)).not.toEqual(before);
+		component.appendOutput("after");
+		component.invalidate();
+		expect(render(component)?.join("\n")).toContain("beforeafter");
+	});
+
+	it.each([1000, 10000])("formats %i elapsed milliseconds exactly once", (elapsed) => {
+		initTheme("dark", false);
+		setBashExecutionTheme(createFakeTheme());
+		const now = vi.spyOn(Date, "now").mockReturnValue(100000);
+		try {
+			const component = build();
+			renderBashExecutionBox(component, [80]);
+			now.mockReturnValue(100000 + elapsed);
+			expect(renderBashExecutionBox(component, [80])?.map(plain).join("\n")).toContain(
+				`Running · ${(elapsed / 1000).toFixed(1)}s`,
+			);
+			component.setComplete(0, false);
+		} finally {
+			now.mockRestore();
+		}
+	});
+
 	it("renderBashExecutionBox returns undefined without a theme or a content container", () => {
 		setBashExecutionTheme(undefined);
 		expect(renderBashExecutionBox({ contentContainer: { render() {} } }, [50])).toBeUndefined();
@@ -133,12 +172,11 @@ describe("boxed bash execution display", () => {
 	});
 });
 
-describe("Pi 1.7/1.8 native bash semantics", () => {
-	it.each(["index.js", "bundle/index.js"])(
+describe("Pi 1.7+ native bash semantics", () => {
+	const supported = ["1.7.0", "1.8.0", "1.9.1", "1.10.0"].includes(piRuntimeVersion);
+	it.skipIf(!supported).each(["index.js", "bundle/index.js"])(
 		"retains truncation errors and restored expansion in %s",
 		async (artifact) => {
-			const { piRuntimeRoot, piRuntimeVersion } = await import("../helpers/pi-runtime.js");
-			if (!["1.7.0", "1.8.0"].includes(piRuntimeVersion)) return;
 			const host = await import(new URL(`dist/${artifact}`, piRuntimeRoot).href);
 			host.initTheme("dark", false);
 			setBashExecutionTheme(createFakeTheme());
@@ -172,11 +210,9 @@ describe("Pi 1.7/1.8 native bash semantics", () => {
 		},
 	);
 
-	it.each(["index.js", "bundle/index.js"])(
+	it.skipIf(!supported).each(["index.js", "bundle/index.js"])(
 		"uses the remapped app interrupt, not selection cancel, in %s",
 		async (artifact) => {
-			const { piRuntimeRoot, piRuntimeVersion } = await import("../helpers/pi-runtime.js");
-			if (!["1.7.0", "1.8.0"].includes(piRuntimeVersion)) return;
 			const host = await import(new URL(`dist/${artifact}`, piRuntimeRoot).href);
 			host.initTheme("dark", false);
 			let tui: typeof import("@earendil-works/pi-tui");

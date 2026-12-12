@@ -12,7 +12,7 @@ jobs:
     strategy:
       matrix:
         node-version: [22]
-        pi-version: [1.6.0, 1.7.0, 1.8.0]
+        pi-version: [1.6.0, 1.7.0, 1.8.0, 1.9.1, 1.10.0]
     env:
       PI_STYLE_TEST_RUNTIME_ROOT: ${{ github.workspace }}/node_modules/@earendil-works/pi-coding-agent
     steps:
@@ -24,7 +24,7 @@ jobs:
           cache: npm
 
       - name: Select compatibility runtime
-        if: matrix.pi-version != '1.8.0'
+        if: matrix.pi-version != '1.10.0'
         run: >-
           npm install --package-lock-only --ignore-scripts --save-dev --save-prefix='~'
           @earendil-works/pi-agent-core@${{ matrix.pi-version }}
@@ -46,8 +46,42 @@ jobs:
       - name: Test
         run: npm test
 
+      # Wall-clock budgets run alone, not alongside other Vitest files.
+      - name: Performance budgets
+        run: npm run test:perf
+
       - name: Build
         run: npm run build
 
       - name: Package smoke
         run: npm run package:smoke
+
+  platform-smoke:
+    name: Platform smoke (${{ matrix.os }}, Pi 1.10)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # The committed lockfile selects Pi 1.10; do not re-resolve it per OS.
+      - run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # Explicit file filters work in PowerShell too (no shell-expanded globs).
+      - name: Native loading, persistence, and artifact smoke
+        run: >-
+          npx vitest run
+          test/integration/platform-smoke.test.ts
+          test/unit/clipboard-path.test.ts
+          test/unit/pending-image-bounds.test.ts

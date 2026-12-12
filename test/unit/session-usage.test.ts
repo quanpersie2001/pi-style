@@ -1,6 +1,7 @@
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+	bashRevisionFromSession,
 	getUsageFromSessionCacheStats,
 	resetUsageFromSessionCache,
 	usageFromSession,
@@ -78,6 +79,26 @@ class MutableSession {
 }
 
 describe("session usage aggregation", () => {
+	it("tracks finalized bash completions incrementally across deferred flushes and resets", () => {
+		const session = new MutableSession([user()]);
+		expect(bashRevisionFromSession(session)).toBeUndefined();
+		session.entries.push({
+			type: "message",
+			id: "bash-1",
+			parentId: null,
+			timestamp: "t",
+			message: { role: "bashExecution" },
+		} as SessionEntry);
+		session.entries.push(user("after-bash"));
+		expect(bashRevisionFromSession(session)).toBe("bash-1");
+		const scanned = getUsageFromSessionCacheStats(session).scannedEntries;
+		for (let i = 0; i < 20; i++) expect(bashRevisionFromSession(session)).toBe("bash-1");
+		expect(getUsageFromSessionCacheStats(session).scannedEntries).toBe(scanned);
+		resetUsageFromSessionCache(session);
+		session.entries = [user("replacement")];
+		expect(bashRevisionFromSession(session)).toBeUndefined();
+	});
+
 	beforeEach(() => resetUsageFromSessionCache());
 
 	it("sums tokens and cost from assistant, toolResult, branch summary, and compaction entries", () => {

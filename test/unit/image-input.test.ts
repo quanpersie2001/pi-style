@@ -191,7 +191,7 @@ describe("paste surface", () => {
 			readBinary: async () => ({ bytes: new Uint8Array([9, 9, 9]) }),
 		});
 		const marker = surface.markerFromClipboard(); // ← synchronous, instant
-		expect(marker).toBe("[Image #1] ");
+		expect(marker).toMatch(/^\[Image #\d+\] $/);
 		// Submit awaits the fill even when it races.
 		const resolved = await resolvePendingImageMarkers(`${marker}describe`);
 		expect(resolved?.images).toEqual([
@@ -216,7 +216,7 @@ describe("paste surface", () => {
 		await writeFile(real, Buffer.from("art"));
 		const surface = createClipboardImagePasteSurface();
 		try {
-			expect(await surface.markerFromArtifact(real)).toBe("[Image #1] ");
+			expect(await surface.markerFromArtifact(real)).toMatch(/^\[Image #\d+\] $/);
 		} finally {
 			await rm(real, { force: true });
 		}

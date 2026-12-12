@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { normalizeConfig } from "../../extension-src/pi-style/domain/config-normalization.js";
 import { installStartup, type StartupHost } from "../../extension-src/pi-style/features/startup/index.js";
 import piStyleExtension, { __setCompatibilityTestHooks } from "../../extension-src/pi-style/pi/index.js";
+import { collectToolDetails } from "../../extension-src/pi-style/pi/startup-resources.js";
 import { FakePiHost } from "../helpers/fake-pi-host.js";
 
 function injectedStartupConfig(mode: "compact" | "overlay") {
@@ -154,5 +155,13 @@ describe("startup lifecycle integration", () => {
 		} finally {
 			reset();
 		}
+	});
+});
+
+describe("startup active tool inventory", () => {
+	it("distinguishes an empty active set from unavailable active information", () => {
+		const tools = [{ name: "bash", description: "shell", parameters: {} }] as never;
+		expect(collectToolDetails([], tools)).toBeUndefined();
+		expect(collectToolDetails(undefined, tools)).toEqual([{ source: "core", name: "bash" }]);
 	});
 });

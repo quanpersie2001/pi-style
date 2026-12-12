@@ -92,7 +92,6 @@ function validatePathValue(path: string, value: unknown): boolean {
 			"messages.preserveCompactionTranscript",
 			"messages.showImagePreviews",
 			"messages.clipboardImages",
-			"messages.previewMaxWidth",
 			"tools.enabled",
 			"tools.showElapsed",
 			"tools.dimOutput",
@@ -166,6 +165,7 @@ function mutation(parts: readonly string[]): Mutation | undefined {
 			const patch: Mutation = {};
 			let cursor = patch;
 			const keys = parts[1].split(".");
+			if (keys.some((key) => ["__proto__", "prototype", "constructor"].includes(key))) return undefined;
 			for (const key of keys.slice(0, -1)) {
 				const next = cursor[key];
 				if (typeof next === "object" && next !== null && !Array.isArray(next)) cursor = next as Mutation;

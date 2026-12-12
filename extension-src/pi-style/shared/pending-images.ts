@@ -12,13 +12,80 @@
 // fallback); consumed one-shot by resolvePendingImagesForSubmit() (markers
 // present in the submitted text attach, removed markers discard); discarded
 // by discardPendingImage() when the user backspaces a whole marker or a
-// rollback removes it. Session boundaries reset everything.
+// rollback removes it. Session boundaries clear entries, never reusing IDs.
 
-import { readFile, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open } from "node:fs/promises";
 import { clipboardImageMarker } from "./clipboard-path.js";
 
 /** Mirrors image-paste's guard; larger files never register. */
-const MAX_ATTACHABLE_BYTES = 20 * 1024 * 1024;
+export const MAX_ATTACHABLE_BYTES = 20 * 1024 * 1024;
+
+export const CLIPBOARD_TIMEOUT_MS = 3_000;
+
+/** Bound waits even when a native call or injected reader never settles. */
+export async function clipboardTimeout<T>(operation: Promise<T>, fallback: T): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		return await Promise.race([
+			operation,
+			new Promise<T>((resolve) => {
+				timer = setTimeout(() => resolve(fallback), CLIPBOARD_TIMEOUT_MS);
+			}),
+		]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+/** Read only a fixed, bounded buffer; a growing file cannot trigger readFile allocation. */
+async function readBoundedFile(path: string): Promise<Uint8Array> {
+	// POSIX: reject final symlinks atomically and never block opening a FIFO.
+	// Windows lacks O_NOFOLLOW; check the entry and compare the opened file's identity.
+	const entry = process.platform === "win32" ? await lstat(path) : undefined;
+	if (entry && !entry.isFile()) return new Uint8Array();
+	const flags = entry ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW;
+	const file = await open(path, flags);
+	try {
+		const info = await file.stat();
+		if (entry && (entry.dev !== info.dev || entry.ino !== info.ino)) return new Uint8Array();
+		if (!info.isFile() || info.size <= 0 || info.size > MAX_ATTACHABLE_BYTES) return new Uint8Array();
+		const bytes = Buffer.alloc(info.size + 1);
+		let offset = 0;
+		while (offset < bytes.length) {
+			const { bytesRead } = await file.read(bytes, offset, bytes.length - offset, null);
+			if (bytesRead === 0) break;
+			offset += bytesRead;
+		}
+		return offset !== info.size ? new Uint8Array() : bytes.subarray(0, offset);
+	} finally {
+		await file.close();
+	}
+}
+
+export async function readClipboardArtifact(
+	path: string,
+	deps: {
+		readFile?: (path: string) => Promise<Uint8Array>;
+		statSize?: (path: string) => Promise<number | undefined>;
+	} = {},
+): Promise<Uint8Array | undefined> {
+	return clipboardTimeout(
+		(async () => {
+			try {
+				if (deps.statSize) {
+					const size = await deps.statSize(path);
+					if (size === undefined || size <= 0 || size > MAX_ATTACHABLE_BYTES) return undefined;
+				}
+				const bytes = await (deps.readFile ?? readBoundedFile)(path);
+				return bytes.length > 0 && bytes.length <= MAX_ATTACHABLE_BYTES ? bytes : undefined;
+			} catch {
+				return undefined;
+			}
+		})(),
+		undefined,
+	);
+}
 
 const MIME_BY_EXTENSION: Readonly<Record<string, string>> = Object.freeze({
 	png: "image/png",
@@ -39,10 +106,11 @@ interface PendingEntry {
 const pendingImages = new Map<number, PendingEntry>();
 let nextPendingIndex = 1;
 
-/** Reset the registry and marker counter (session start/shutdown). */
+/** Reset the registry (IDs remain process-unique) (session start/shutdown). */
 export function resetPendingImageRegistry(): void {
+	for (const entry of pendingImages.values()) settle(entry);
 	pendingImages.clear();
-	nextPendingIndex = 1;
+	// IDs never repeat: stale clipboard callbacks must not target a new session.
 }
 
 /** Allocate the next marker index (marker text: `[Image #N] `). */
@@ -60,7 +128,7 @@ export function allocatePendingImage(): { index: number; marker: string } {
 	return { index, marker: `${clipboardImageMarker(index)} ` };
 }
 
-/** Fill an allocated entry from a clipboard artifact file (stat + read + base64).
+/** Fill an allocated entry from a bounded clipboard artifact read + base64.
  *  Guards: missing/empty/oversized/unknown-extension → entry stays unfilled
  *  (marker resolves to plain text at submit — nothing is lost). */
 export async function fillPendingImageFromPath(
@@ -73,30 +141,15 @@ export async function fillPendingImageFromPath(
 ): Promise<void> {
 	const entry = pendingImages.get(index);
 	if (!entry || entry.settled) return;
-	const extension = path.split(".").pop() ?? "";
+	const extension = path.split(".").pop()?.toLowerCase() ?? "";
 	const mimeType = MIME_BY_EXTENSION[extension];
 	if (!mimeType) {
 		settle(entry);
 		return;
 	}
-	const readFileImpl = deps.readFile ?? ((p: string) => readFile(p));
-	const statSizeImpl =
-		deps.statSize ??
-		(async (p: string) => {
-			try {
-				return (await stat(p)).size;
-			} catch {
-				return undefined;
-			}
-		});
 	try {
-		const size = await statSizeImpl(path);
-		if (size === undefined || size <= 0 || size > MAX_ATTACHABLE_BYTES) {
-			settle(entry);
-			return;
-		}
-		const bytes = await readFileImpl(path);
-		if (bytes.length === 0 || bytes.length > MAX_ATTACHABLE_BYTES) {
+		const bytes = await readClipboardArtifact(path, deps);
+		if (!bytes || entry.settled || pendingImages.get(index) !== entry) {
 			settle(entry);
 			return;
 		}
@@ -115,7 +168,8 @@ export async function fillPendingImageFromPath(
 export function fillPendingImageBytes(index: number, data: string, mimeType: string): void {
 	const entry = pendingImages.get(index);
 	if (!entry || entry.settled) return;
-	if (data.length > 0) {
+	const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+	if (data.length > 0 && Math.floor((data.length * 3) / 4) - padding <= MAX_ATTACHABLE_BYTES) {
 		entry.data = data;
 		entry.mimeType = mimeType;
 	}
@@ -182,18 +236,22 @@ export async function resolvePendingImagesForSubmit(
 	}
 	const matched = new Set(found);
 	// Wait for in-flight fills so a submit right after a paste still attaches.
-	await Promise.all(
-		[...pendingImages.entries()].filter(([index]) => matched.has(index)).map(([, entry]) => entry.fill),
+	const snapshot = new Map(pendingImages);
+	await clipboardTimeout(
+		Promise.all([...snapshot.entries()].filter(([index]) => matched.has(index)).map(([, entry]) => entry.fill)),
+		[],
 	);
 	const images: PendingImageAttachment[] = [];
 	for (const index of [...matched].sort((a, b) => a - b)) {
-		const entry = pendingImages.get(index);
-		if (entry?.data && entry.mimeType) {
+		const entry = snapshot.get(index);
+		if (pendingImages.get(index) === entry && entry?.data && entry.mimeType) {
 			images.push({ type: "image", data: entry.data, mimeType: entry.mimeType });
 		}
 	}
 	// One-shot consume: every pending entry is spent by this submit — matched
 	// (attached or discarded) and unmatched (their markers were removed).
-	for (const index of [...pendingImages.keys()]) discardPendingImage(index);
+	for (const [index, entry] of snapshot) {
+		if (pendingImages.get(index) === entry) discardPendingImage(index);
+	}
 	return images.length > 0 ? { images } : undefined;
 }

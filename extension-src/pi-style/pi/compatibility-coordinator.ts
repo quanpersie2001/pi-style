@@ -6,6 +6,7 @@ import {
 	detectPiVersion,
 	disposePiCompatibilityProbe,
 	probePiCompatibility,
+	releaseRetainedPiStylePatches,
 	SUPPORTED_VERSION_RANGE,
 } from "./compatibility-probe.js";
 
@@ -54,21 +55,17 @@ export function createCompatibilityCoordinator(dispose = disposePiCompatibilityP
 				feature: "messages" | "tools",
 				configured: boolean,
 				surfaceAuthorized: boolean,
-				subtype?: string,
+				subtypes: readonly string[],
 			) => {
-				const records =
-					report?.unsupported.filter((item) =>
-						feature === "messages"
-							? item.subtype.includes("message") || item.subtype === "native-compaction-transcript"
-							: item.subtype.includes("tool"),
-					) ?? [];
+				const records = report?.unsupported.filter((item) => subtypes.includes(item.subtype)) ?? [];
 				// Identity drift degrades only the affected surface to native (graceful);
 				// a feature is only "failed" when an install/shape error occurred.
 				const failed = records.some((item) => /failed|rejected|rolled back|shape is not/i.test(item.reason));
 				const fallback = records.some((item) => /fallback|authorization|disabled|identity/i.test(item.reason));
 				const authorized = Boolean(authorization?.core && surfaceAuthorized);
 				const installedRecord = report?.recordSnapshots.some(
-					(item) => item.feature === feature && !item.disposed && (subtype === undefined || item.subtype === subtype),
+					(item) =>
+						item.feature === feature && !item.disposed && item.shape === "installed" && subtypes.includes(item.subtype),
 				);
 				return {
 					configured,
@@ -84,7 +81,7 @@ export function createCompatibilityCoordinator(dispose = disposePiCompatibilityP
 			return {
 				configured: messagesConfigured || toolsConfigured,
 				authorized: authorization?.core ?? false,
-				installed: report !== undefined,
+				installed: report?.recordSnapshots.some((item) => !item.disposed && item.shape === "installed") ?? false,
 				conflicted: report?.unsupported.some((item) => item.reason.includes("owner")) ?? false,
 				failed: report?.unsupported.some((item) => /failed|rejected|rolled back/i.test(item.reason)) ?? false,
 				cleanupPending,
@@ -96,22 +93,30 @@ export function createCompatibilityCoordinator(dispose = disposePiCompatibilityP
 					"messages",
 					config.enabled && config.messages.enabled,
 					Boolean(authorization?.assistant),
-					"native-assistant-message",
+					["native-assistant-message"],
 				),
-				tools: surface("tools", config.enabled && config.tools.enabled, Boolean(authorization?.tools)),
+				tools: surface("tools", toolsConfigured, Boolean(authorization?.tools), [
+					"tool-call-renderer",
+					"tool-result-renderer",
+					"native-bash-execution",
+				]),
 				specialBlocks: surface(
 					"messages",
 					config.enabled && config.messages.enabled && config.messages.specialBlocks,
-					Boolean(authorization?.core),
+					Boolean(authorization?.specialBlocks),
+					["native-compaction-message", "native-branch-message", "native-skill-message", "native-custom-message"],
 				),
 				compactionTranscript: surface(
 					"messages",
 					config.enabled && config.messages.enabled && config.messages.preserveCompactionTranscript,
 					Boolean(authorization?.core),
+					["native-compaction-transcript"],
 				),
 			};
 		},
 		install(config, tui, productGate = "omitted") {
+			// Handoff cleanup is independent of permission to install a successor.
+			releaseRetainedPiStylePatches();
 			const productDenied = productGate === "deny";
 			if (cleanupPending && !report) cleanupPending = false;
 			if (cleanupPending || !tui || !config.enabled || !authorization?.core || productDenied) return undefined;

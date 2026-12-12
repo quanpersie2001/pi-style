@@ -137,7 +137,7 @@ export function renderBoxedToolCall(
 			if (hasMergedThoughtLabel(turn)) return EMPTY_BATCH_COMPONENT;
 			return renderTurnSummaryCall(theme, turn);
 		}
-		// Same singleton the batch machinery uses: the decoration's hideBatchMember
+		// Same singleton the batch machinery uses: the decoration's batch visibility gate
 		// (identity-compared) removes the instance so members consume zero lines.
 		return EMPTY_BATCH_COMPONENT;
 	}
@@ -183,6 +183,12 @@ export function renderBoxedToolResult(
 	context = { ...context, expanded: detailExpanded };
 	const turn = options.isPartial ? undefined : collapsedTurnFor(context.toolCallId, expanded, toolName);
 	if (turn) {
+		// Read warnings are semantic output, not collapsible file previews.
+		if (
+			toolName === "read" &&
+			(result.details as { imageUnsupportedByModel?: unknown } | undefined)?.imageUnsupportedByModel
+		)
+			return readTool.result(result, options, theme, context);
 		if (summaryLeaderId(turn) === context.toolCallId && !hasMergedThoughtLabel(turn)) return emptyTurnResult();
 		return EMPTY_BATCH_COMPONENT;
 	}

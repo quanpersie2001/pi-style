@@ -13,6 +13,35 @@ export interface PreviewImageProcessorOptions {
 	timeoutMs?: number;
 }
 
+/** Only our tagged, bounded response can complete a job; watch/control traffic cannot. */
+function isPreviewResult(value: unknown): value is { type: string; result: PreparedPreviewImage | undefined } {
+	if (!value || typeof value !== "object") return false;
+	const message = value as { type?: unknown; result?: unknown };
+	if (message.type !== "pi-style-image-preview-result" || !("result" in message)) return false;
+	if (message.result === undefined) return true;
+	if (!message.result || typeof message.result !== "object") return false;
+	const result = message.result as PreparedPreviewImage;
+	const validSize = (size: PreparedPreviewImage["dimensions"], edge: number) =>
+		!!size &&
+		Number.isInteger(size.widthPx) &&
+		Number.isInteger(size.heightPx) &&
+		size.widthPx > 0 &&
+		size.heightPx > 0 &&
+		size.widthPx <= edge &&
+		size.heightPx <= edge &&
+		size.widthPx * size.heightPx <= 24_000_000;
+	return (
+		result.mimeType === "image/png" &&
+		typeof result.data === "string" &&
+		result.data.length > 0 &&
+		result.data.length <= 4 * 1024 * 1024 &&
+		result.data.length % 4 === 0 &&
+		/^[A-Za-z0-9+/]*={0,2}$/.test(result.data) &&
+		validSize(result.dimensions, 960) &&
+		validSize(result.originalDimensions, 16384)
+	);
+}
+
 function importEntry(value: unknown): string | undefined {
 	if (typeof value === "string") return value;
 	if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
@@ -95,6 +124,7 @@ export function createPreviewImageProcessor(options: PreviewImageProcessorOption
 					if (settling) return;
 					settling = true;
 					clearTimeout(timer);
+					worker.off("message", onMessage);
 					signal.removeEventListener("abort", abort);
 					// An exit is the fallback barrier if termination itself rejects.
 					const exited = new Promise<void>((done) => {
@@ -108,7 +138,10 @@ export function createPreviewImageProcessor(options: PreviewImageProcessorOption
 				};
 				const abort = () => finish();
 				const timer = setTimeout(abort, Math.max(0, deadline - Date.now()));
-				worker.once("message", finish);
+				const onMessage = (message: unknown) => {
+					if (isPreviewResult(message)) finish(message.result);
+				};
+				worker.on("message", onMessage);
 				worker.once("messageerror", abort);
 				worker.once("error", abort);
 				worker.once("exit", abort);

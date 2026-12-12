@@ -220,8 +220,10 @@ function reportCard(report: Report, width: number, expanded: boolean, theme: Box
 	rows.push(...result.map((row) => theme.fg("dim", row)));
 	return rows;
 }
-export function registerTeammateMessageRenderers(pi: ExtensionAPI): void {
-	pi.registerMessageRenderer("teammate-notification", (message, options, theme): Component => {
+export function registerTeammateMessageRenderers(pi: ExtensionAPI, enabled: () => boolean = () => true): void {
+	pi.registerMessageRenderer("teammate-notification", (message, options, theme): Component | undefined => {
+		// Undefined selects Pi's native custom-message label + Markdown renderer.
+		if (!enabled()) return undefined;
 		const data = record(message.details);
 		const content = typeof message.content === "string" ? message.content : "";
 		if (!["completed", "failed", "stopped"].includes(String(data.outcome))) return new Text(content, 0, 0);
@@ -252,7 +254,9 @@ export function registerTeammateMessageRenderers(pi: ExtensionAPI): void {
 			},
 		};
 	});
-	pi.registerMessageRenderer("teammate-message", (message, options, theme): Component => {
+	pi.registerMessageRenderer("teammate-message", (message, options, theme): Component | undefined => {
+		// Undefined selects Pi's native custom-message label + Markdown renderer.
+		if (!enabled()) return undefined;
 		const data = record(message.details);
 		const from = clean(data.from, 64) || "teammate";
 		const body = typeof message.content === "string" ? message.content.replace(/^Message from @[^\n]+:\s*/, "") : "";

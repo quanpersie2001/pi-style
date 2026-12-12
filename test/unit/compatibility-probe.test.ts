@@ -27,6 +27,7 @@ import {
 	fingerprint,
 	KNOWN_NATIVE_IDENTITIES,
 	probePiCompatibility,
+	releaseRetainedPiStylePatches,
 	retainPiCompatibilityProbe,
 	SUPPORTED_PI_VERSIONS,
 	SUPPORTED_VERSION_RANGE,
@@ -205,7 +206,7 @@ describe("identity-certified compatibility probe", () => {
 
 	it("certifies bounded Pi 1.8 identities without replacing earlier recordings", () => {
 		expect(SUPPORTED_PI_VERSIONS).toContain("1.8.0");
-		expect(SUPPORTED_VERSION_RANGE).toBe(">=0.83.0 <0.86.0 || >=0.99.0 <0.100.0 || >=1.0.0 <1.9.0");
+		expect(SUPPORTED_VERSION_RANGE).toBe(">=0.83.0 <0.86.0 || >=0.99.0 <0.100.0 || >=1.0.0 <1.11.0");
 		for (const [key, identities] of Object.entries(KNOWN_NATIVE_IDENTITIES)) {
 			const previous = identities.filter((identity) => identity.versions.includes("1.7.0"));
 			const current = identities.filter((identity) => identity.versions.includes("1.8.0"));
@@ -218,6 +219,13 @@ describe("identity-certified compatibility probe", () => {
 				expect(current).toEqual(previous);
 			}
 		}
+	});
+
+	it("native empty thinking labels leave no rows without a compatibility patch", () => {
+		initTheme("dark", false);
+		const assistant = new AssistantMessageComponent(assistantMessage([{ type: "thinking", thinking: "hidden" }]), true);
+		assistant.setHiddenThinkingLabel("");
+		expect(assistant.render(80)).toEqual([]);
 	});
 
 	it("records every attempted subtype and delegates real native targets", () => {
@@ -555,7 +563,7 @@ describe("identity-certified compatibility probe", () => {
 				getCompatibilityRecords(spec.target).some((record) => record.method === spec.method && !record.disposed),
 			).length,
 		).toBe(11);
-		await host.sessionShutdown();
+		await host.emit("session_shutdown", { type: "session_shutdown", reason: "resume" });
 		// Tier C patches are retained across session switches (Pi renders the restored
 		// chat with renderBeforeBind before the next session_start, which restores and
 		// reinstalls them), so the registry is not emptied at shutdown.
@@ -602,6 +610,7 @@ describe("identity-certified compatibility probe", () => {
 		};
 		expect(
 			detectPiVersion({
+				runtimeVersion: "",
 				resolvePackageEntry: () => "/tmp/pkg/dist/index.js",
 				readFile: (path) =>
 					files[path] ??
@@ -625,9 +634,16 @@ describe("identity-certified compatibility probe", () => {
 				runtimeVersion: "",
 			}).version,
 		).toBeUndefined();
-		// Inside the packaged Pi process import.meta.resolve cannot see the host
-		// package (jiti aliasing), so the walk fails and the host's own VERSION
-		// export becomes the authoritative version source.
+		// Prefer the running host even when another installed package resolves.
+		expect(
+			detectPiVersion({
+				runtimeVersion: "1.10.0",
+				resolvePackageEntry: () => {
+					throw new Error("must not resolve");
+				},
+			}),
+		).toEqual({ version: "1.10.0" });
+		// Jiti aliases also work when package resolution is unavailable.
 		expect(
 			detectPiVersion({
 				resolvePackageEntry: () => {
@@ -822,6 +838,31 @@ describe("identity-certified compatibility probe", () => {
 		expect(replacement.recordSnapshots.filter((record) => record.shape === "installed")).toHaveLength(11);
 		disposePiCompatibilityProbe(replacement);
 		expect(descriptors()).toEqual(beforeDescriptors);
+	});
+
+	it("makes retained wrappers inert even if exact restoration is temporarily rejected", () => {
+		initTheme("dark", false);
+		const native = Object.getOwnPropertyDescriptor(AssistantMessageComponent.prototype, "render");
+		const markers = new Set<string>();
+		const report = probePiCompatibility("1.10.0", markers);
+		retainPiCompatibilityProbe(report);
+		const reset = __setCompatibilityRegistryTestHooks({
+			defineProperty: (target, method, descriptor) =>
+				target === AssistantMessageComponent.prototype && method === "render" && descriptor.value === native?.value
+					? false
+					: Reflect.defineProperty(target, method, descriptor),
+		});
+		try {
+			releaseRetainedPiStylePatches();
+			markers.clear();
+			const assistant = new AssistantMessageComponent(assistantMessage([{ type: "text", text: "native fallback" }]));
+			assistant.render(80);
+			expect(markers.size).toBe(0);
+			expect(report.getActiveToolRecordCount()).toBe(0);
+		} finally {
+			reset();
+			expect(disposePiCompatibilityProbe(report).complete).toBe(true);
+		}
 	});
 
 	it("keeps an active record when exact restoration is rejected, then restores later", () => {
@@ -1241,7 +1282,7 @@ describe("identity-certified compatibility probe", () => {
 			tool.render(80);
 			expect(getCompatibilityRecords(AssistantMessageComponent.prototype).length).toBe(2);
 			expect(getCompatibilityRecords(ToolExecutionComponent.prototype).length).toBe(2);
-			await host.sessionShutdown();
+			await host.emit("session_shutdown", { type: "session_shutdown", reason: "resume" });
 			// Patches are retained across the session-switch gap (renderBeforeBind), and
 			// the next session_start restores the previous generation and reinstalls.
 			expect(descriptors()).not.toEqual(baseline);
@@ -1265,9 +1306,8 @@ describe("identity-certified compatibility probe", () => {
 				},
 			});
 			piStyleExtension(modeHost.extensionApi);
-			const before = descriptors();
 			await modeHost.sessionStart();
-			expect(descriptors()).toEqual(before);
+			expect(descriptors()).toEqual(baseline);
 			expect(modeHost.registeredTools).toEqual([]);
 			expect([...modeHost.registeredMessageRenderers.keys()]).toEqual(["teammate-notification", "teammate-message"]);
 			// ADR 0008: the display-only image-preview entry renderer registers at
@@ -1300,11 +1340,9 @@ describe("identity-certified compatibility probe", () => {
 			}
 			expect(getCompatibilityRecords(AssistantMessageComponent.prototype).length).toBe(2);
 			await host.sessionShutdown();
-			// Retained across the switch gap; restoration happens at the next start.
-			expect(descriptors()).not.toEqual(baseline);
-			expect(
-				targetSpecs.reduce((count, spec) => count + getCompatibilityRecords(spec.target).length, 0),
-			).toBeGreaterThan(0);
+			// Quit has no successor and must restore immediately.
+			expect(descriptors()).toEqual(baseline);
+			expect(targetSpecs.reduce((count, spec) => count + getCompatibilityRecords(spec.target).length, 0)).toBe(0);
 			expect(host.componentFactories.size).toBe(baselineFactories);
 			expect(host.widgets.size).toBe(baselineWidgets);
 			expect(host.terminalInputSubscriptions).toBe(baselineTerminalSubscriptions);

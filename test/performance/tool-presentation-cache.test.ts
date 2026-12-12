@@ -130,9 +130,10 @@ describe("tool presentation performance contracts", () => {
 		expect(first.render(120)).toBe(first.render(120));
 	});
 
-	it("reuses finalized direct-bash frames without re-rendering the native content container", () => {
+	it("refreshes finalized direct-bash frames from the native content container", () => {
 		setBashExecutionTheme(theme as never);
 		let nativeRenders = 0;
+		let output = " hi";
 		const host = {
 			command: "echo hi",
 			status: "complete" as const,
@@ -140,14 +141,19 @@ describe("tool presentation performance contracts", () => {
 			contentContainer: {
 				render() {
 					nativeRenders++;
-					return [" hi"];
+					return [output];
 				},
 			},
 		};
 
 		const first = renderBashExecutionBox(host, [50]);
 		const second = renderBashExecutionBox(host, [50]);
-		expect(second).toBe(first);
-		expect(nativeRenders).toBe(1);
+		expect(second).toEqual(first);
+		expect(second).not.toBe(first);
+		output = " updated";
+		const updated = renderBashExecutionBox(host, [50]);
+		expect(updated?.join("\n")).toContain("updated");
+		expect(updated).not.toEqual(first);
+		expect(nativeRenders).toBe(3);
 	});
 });

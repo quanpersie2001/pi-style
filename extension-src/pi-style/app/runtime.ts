@@ -56,6 +56,7 @@ export interface PiStyleRuntime {
 export interface SessionUsageProvider {
 	getLeafId(): string | null;
 	getUsage(): StatusSnapshot["usage"];
+	getBashRevision?(): string | undefined;
 }
 
 export interface RuntimeHost {
@@ -283,8 +284,30 @@ export function createPiStyleRuntime(
 		startup = undefined;
 		installationState = { ...installationState, startup: "disabled" };
 	};
+	const invalidateGit = () => {
+		if (disposed || !host.cwd || !currentConfig.enabled || !currentConfig.statusLine.enabled) return;
+		const cwd = host.cwd;
+		// Mark the cache stale immediately (cheap, no spawn); the actual
+		// `git status` process spawn is coalesced behind a short debounce so
+		// bursts of tool results trigger ONE refresh, not one per event.
+		// CachedGitProvider serializes concurrent gets via entry.promise and
+		// honors invalidate-during-flight (needsRefresh re-runs the fetch),
+		// so this debounce only reduces spawn count and never loses a signal.
+		git.invalidate(cwd);
+		if (pendingGitRefresh !== undefined) return;
+		pendingGitRefresh = setTimeout(() => {
+			pendingGitRefresh = undefined;
+			if (disposed) return;
+			void git.get(cwd);
+		}, GIT_INVALIDATE_DEBOUNCE_MS);
+		pendingGitRefresh.unref?.();
+	};
 	let usageLeaf: string | null | undefined;
 	let usageRefreshPending = false;
+	let bashRevision =
+		host.hasUI && host.mode === "tui" && currentConfig.enabled && currentConfig.statusLine.enabled
+			? host.sessionUsage?.getBashRevision?.()
+			: undefined;
 	const observeSessionUsage = () => {
 		if (disposed || !currentConfig.enabled || !currentConfig.statusLine.enabled || !host.sessionUsage) return;
 		if (host.sessionUsage.getLeafId() === usageLeaf || usageRefreshPending) return;
@@ -298,6 +321,13 @@ export function createPiStyleRuntime(
 			// The native appendUsage redraw is the signal, not a public extension event.
 			// Both status rows share this observer; only new cursors aggregate entries.
 			if (updateSnapshot(withSnapshotPatch({ usage: host.sessionUsage.getUsage() }))) requestRender();
+			const nextBashRevision = host.sessionUsage.getBashRevision?.();
+			if (nextBashRevision !== bashRevision) {
+				bashRevision = nextBashRevision;
+				// Pi records !/!! results before its completion redraw, including deferred
+				// results flushed at agent_end. The interception hook is too early.
+				invalidateGit();
+			}
 		});
 	};
 	const syncThemeRefresh = () => {
@@ -403,24 +433,7 @@ export function createPiStyleRuntime(
 			editor?.configure(nextConfig);
 			startup?.configure(nextConfig);
 		},
-		invalidateGit() {
-			if (disposed || !host.cwd || !currentConfig.enabled || !currentConfig.statusLine.enabled) return;
-			const cwd = host.cwd;
-			// Mark the cache stale immediately (cheap, no spawn); the actual
-			// `git status` process spawn is coalesced behind a short debounce so
-			// bursts of tool results trigger ONE refresh, not one per event.
-			// CachedGitProvider serializes concurrent gets via entry.promise and
-			// honors invalidate-during-flight (needsRefresh re-runs the fetch),
-			// so this debounce only reduces spawn count and never loses a signal.
-			git.invalidate(cwd);
-			if (pendingGitRefresh !== undefined) return;
-			pendingGitRefresh = setTimeout(() => {
-				pendingGitRefresh = undefined;
-				if (disposed) return;
-				void git.get(cwd);
-			}, GIT_INVALIDATE_DEBOUNCE_MS);
-			pendingGitRefresh.unref?.();
-		},
+		invalidateGit,
 		get disposed() {
 			return disposed;
 		},

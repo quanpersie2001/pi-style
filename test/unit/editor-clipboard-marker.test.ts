@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CustomEditor } from "@earendil-works/pi-coding-agent";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { normalizeConfig } from "../../extension-src/pi-style/domain/config-normalization.js";
 import { StyledEditor } from "../../extension-src/pi-style/features/editor/index.js";
 import { createClipboardImagePasteSurface } from "../../extension-src/pi-style/features/messages/image-input.js";
@@ -83,6 +83,17 @@ function editor(surface?: unknown) {
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function artifactPaste() {
+	let resolve!: (marker: string) => void;
+	const pending = new Promise<string>((done) => {
+		resolve = done;
+	});
+	const { surface, calls } = fakeSurface({ markerFromArtifact: () => pending });
+	const e = editor(surface);
+	const path = join(tmpdir(), `pi-clipboard-${randomUUID()}.png`);
+	return { e, path, resolve, surface, calls };
+}
 
 afterEach(() => {
 	resetPendingImageRegistry();
@@ -292,6 +303,149 @@ describe("artifact fallback (insertTextAtCursor)", () => {
 		expect(resolved?.images).toEqual([
 			{ type: "image", data: Buffer.from("png!").toString("base64"), mimeType: "image/png" },
 		]);
+	});
+});
+
+describe("asynchronous artifact draft ownership", () => {
+	it("inserts the path synchronously and immediate submit captures it, never a late marker", async () => {
+		const { e, path, resolve, calls } = artifactPaste();
+		const submitted: string[] = [];
+		e.onSubmit = (text) => submitted.push(text);
+		e.insertTextAtCursor(path);
+		expect(e.getText()).toBe(path);
+		e.handleInput("\r");
+		expect(submitted).toEqual([path]);
+		e.handleInput("next draft");
+		resolve("[Image #1] ");
+		await tick();
+		expect(e.getText()).toBe("next draft");
+		expect(calls.discard).toEqual([1]);
+	});
+
+	it.each([
+		"clear",
+		"same text",
+		"replace",
+		"dispose",
+		"edit",
+		"undo",
+		"history",
+		"cursor roundtrip",
+		"programmatic insert",
+		"disabled",
+	])("keeps the current draft untouched after %s while the read is pending", async (action) => {
+		const { e, path, resolve, surface, calls } = artifactPaste();
+		e.addToHistory("old prompt");
+		e.insertTextAtCursor(path);
+		switch (action) {
+			case "clear":
+				e.setText("");
+				break;
+			case "same text":
+				e.setText(path);
+				break;
+			case "replace":
+				e.setText("replacement");
+				break;
+			case "dispose":
+				e.dispose();
+				break;
+			case "edit":
+				e.handleInput("x");
+				break;
+			case "undo":
+				e.handleInput("\x1f");
+				break;
+			case "history":
+				e.handleInput("\x01");
+				e.handleInput("\x1b[A");
+				break;
+			case "cursor roundtrip":
+				e.handleInput(LEFT);
+				e.handleInput("\x1b[C");
+				break;
+			case "programmatic insert":
+				e.insertTextAtCursor("x");
+				break;
+			case "disabled":
+				surface.enabled = () => false;
+				break;
+		}
+		const text = e.getText();
+		const cursor = e.getCursor();
+		const change = vi.fn();
+		e.onChange = change;
+		resolve("[Image #1] ");
+		await tick();
+		expect(e.getText()).toBe(text);
+		expect(e.getCursor()).toEqual(cursor);
+		expect(change).not.toHaveBeenCalled();
+		expect(calls.discard).toEqual([1]);
+	});
+
+	it("converts only the latest untouched artifact when multiple reads finish out of order", async () => {
+		let finishFirst!: (marker: string) => void;
+		let finishSecond!: (marker: string) => void;
+		const first = new Promise<string>((done) => {
+			finishFirst = done;
+		});
+		const second = new Promise<string>((done) => {
+			finishSecond = done;
+		});
+		const paths = [1, 2].map(() => join(tmpdir(), `pi-clipboard-${randomUUID()}.png`));
+		const { surface, calls } = fakeSurface({ markerFromArtifact: (path) => (path === paths[0] ? first : second) });
+		const e = editor(surface);
+		e.insertTextAtCursor(`${paths[0]}`);
+		e.insertTextAtCursor(" ");
+		e.insertTextAtCursor(`${paths[1]}`);
+		finishSecond("[Image #2] ");
+		await tick();
+		finishFirst("[Image #1] ");
+		await tick();
+		expect(e.getText()).toBe(`${paths[0]} [Image #2] `);
+		expect(calls.discard).toEqual([1]);
+	});
+
+	it("splices only the original insertion range and emits the corrected native cursor", async () => {
+		const { e, path, resolve } = artifactPaste();
+		e.setText("before after");
+		for (let i = 0; i < 5; i++) e.handleInput(LEFT);
+		const change = vi.fn();
+		e.onChange = change;
+		e.insertTextAtCursor(path);
+		expect(e.getText()).toBe(`before ${path}after`);
+		resolve("[Image #1] ");
+		await tick();
+		expect(e.getText()).toBe("before [Image #1] after");
+		expect(e.getCursor()).toEqual({ line: 0, col: "before [Image #1] ".length });
+		expect(change.mock.calls.map(([text]) => text)).toEqual([`before ${path}after`, "before [Image #1] after"]);
+	});
+
+	it("does not convert a changed insertion range even when the revision and cursor are unchanged", async () => {
+		const { e, path, resolve } = artifactPaste();
+		e.insertTextAtCursor(path);
+		// Defensive invariant check against a host mutation outside public APIs.
+		const internal = e as unknown as { state: { lines: string[] } };
+		internal.state.lines[0] = path.replace(".png", ".jpg");
+		resolve("[Image #1] ");
+		await tick();
+		expect(e.getText()).toBe(path.replace(".png", ".jpg"));
+	});
+
+	it("preserves the native large-paste registry and atomic undo across successful conversion", async () => {
+		const { e, path, resolve } = artifactPaste();
+		const large = Array.from({ length: 11 }, (_, i) => `line ${i}`).join("\n");
+		e.handleInput(`\x1b[200~${large}\x1b[201~`);
+		e.insertTextAtCursor(path);
+		resolve("[Image #1] ");
+		await tick();
+		expect(e.getText()).toBe("[paste #1 +11 lines][Image #1] ");
+		expect(e.getExpandedText()).toBe(`${large}[Image #1] `);
+		e.handleInput("\x1f");
+		expect(e.getText()).toBe("[paste #1 +11 lines]");
+		expect(e.getExpandedText()).toBe(large);
+		e.handleInput(BACKSPACE);
+		expect(e.getText()).toBe("");
 	});
 });
 

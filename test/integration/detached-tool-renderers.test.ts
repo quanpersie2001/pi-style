@@ -147,3 +147,39 @@ describe("detached row state isolation", () => {
 		}
 	});
 });
+
+it.each([false, true])(
+	"keeps detached unsupported-image warning once beyond output budget (expanded=%s)",
+	(expanded) => {
+		const provider = registerPublicToolRenderers({} as ExtensionAPI);
+		provider.configure(true);
+		try {
+			const renderer = host[key]?.resolve("read");
+			const component = renderer?.renderResult?.(
+				{
+					content: [{ type: "text", text: Array.from({ length: 500 }, () => "placeholder").join("\n") }],
+					details: { imageUnsupportedByModel: "model-X" },
+				},
+				{ expanded, isPartial: false },
+				createFakeTheme(),
+				{
+					args: {},
+					toolCallId: "image",
+					state: {},
+					cwd: "/child",
+					invalidate() {},
+					executionStarted: false,
+					argsComplete: true,
+					isPartial: false,
+					expanded,
+					showImages: false,
+					isError: false,
+				},
+			);
+			const output = component?.render(120).map(stripAnsi).join("\n");
+			expect(output?.match(/\[model-X does not support images; it saw a placeholder instead\]/g)).toHaveLength(1);
+		} finally {
+			provider.clear();
+		}
+	},
+);

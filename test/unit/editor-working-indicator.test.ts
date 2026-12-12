@@ -195,7 +195,7 @@ describe("native working indicator in the styled editor", () => {
 			const spy = vi.spyOn(CustomEditor.prototype, "render");
 			try {
 				const lines = editor.render(80);
-				expect(spy).toHaveBeenCalledExactlyOnceWith(80);
+				expect(spy).toHaveBeenCalledExactlyOnceWith(frame.style === "boxed" || frame.frame === "rounded" ? 74 : 76);
 				expect(stripAnsi(lines[0] ?? "")).toContain("⠹ Working");
 				expect(stripAnsi(lines.join("\n")).split("⠹")).toHaveLength(2);
 				expect(stripAnsi(lines.join("\n"))).toContain("❯ /");

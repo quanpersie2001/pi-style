@@ -33,7 +33,7 @@ Tokens are grouped by meaning, not component implementation. Implementations may
 - A **style preset** defines surface enablement, spacing/padding, status segment groups, editor layout/frame, message/tool density, and startup mode.
 - A **theme** defines color values, glyphs, separators, and background behavior.
 
-Users combine a style preset with any compatible Pi theme. The `theme.autoApply` leaf (default `"titanium"`) switches the active Pi theme at TUI session start when no other theme is active, resolving the target before switching so an unresolvable name never reaches Pi (its `setTheme` would fall back to the dark theme on load error). Setting `theme.autoApply: "off"` (or the `native` preset, or `PI_STYLE_THEME=off`) keeps the user's active theme untouched; the value may use Pi's `light/dark` auto syntax, e.g. `"titanium-light/titanium"`.
+Users combine a style preset with any compatible Pi theme. The `theme.autoApply` leaf (default `"titanium"`) applies a single resolved theme object **only at initial TUI startup** (`reason: "startup"`), without saving Pi's global theme setting. Reload/new/resume/fork never apply a pi-style theme: native Pi owns saved-theme restoration after all extension handlers finish, and other extensions or user choices remain authoritative. There is no deferred reapplication, timer, observer, or watcher. For a persistent theme choice across rebinds, use Pi's native theme settings. Unknown theme names leave the active theme untouched. Setting `theme.autoApply: "off"` (or the `native` preset, or `PI_STYLE_THEME=off`) keeps the user's startup theme too. Pi's settings-level `light/dark` pair syntax (for example `"titanium-light/titanium"`) is not supported here and is ignored; use Pi's native theme setting with auto-apply off for automatic light/dark selection.
 
 ## Active Pi theme integration
 
@@ -75,7 +75,7 @@ Foreground/background colors are removed; labels, prefixes, borders, and state t
 
 ## Theme resources
 
-Optional complete Pi themes ship under `themes/` (`titanium.json`, `titanium-light.json`) and are auto-applied through `theme.autoApply`; the extension still works with any active theme through semantic mapping when auto-apply is off. Both stay within Pi's theme schema (`https://pi.dev/schemas/theme.schema.json`) — `name`, `vars`, `colors`, `export`, no `extras` — so they load on runtimes that validate theme JSON at startup and reject unknown top-level keys.
+Optional complete Pi themes ship under `themes/` (`titanium.json`, `titanium-light.json`) and can be auto-applied at initial startup through `theme.autoApply`; the extension still works with any active theme through semantic mapping when auto-apply is off. Both stay within Pi's theme schema (`https://pi.dev/schemas/theme.schema.json`) — `name`, `vars`, `colors`, `export`, no `extras` — so they load on runtimes that validate theme JSON at startup and reject unknown top-level keys.
 
 ## Theme requirements
 
@@ -94,3 +94,9 @@ Optional complete Pi themes ship under `themes/` (`titanium.json`, `titanium-lig
 - Feature consumption: Phases 2–5.
 - Full overrides/themes/accessibility/platform proof: Phases 6–7.
 - Requirement IDs: `THEME-001` through `THEME-008`.
+
+### Reload and removal
+
+Session switches retain owned compatibility wrappers for Pi's restored-history render-before-bind, then retire them before successor enablement checks. Reload and quit dispose immediately: reload can remove the extension, so cleanup must not depend on a successor. Reload also rebuilds history before `session_start`; those cached rows can remain native after an enabled reload until Pi rebuilds them again. Session switches retain their render-before-bind styling. Cleanup preserves later owners. Removing files without Pi emitting shutdown is not observable through the extension API; use `/reload` (or restart Pi). Already-cached component output is owned by Pi and may require a history rebuild; no host lifecycle monkey-patching is used.
+
+Teammate tool callbacks and custom-message rebuilds consult current enablement. Existing rows switch to native presentation when Pi invalidates/rebuilds them; the extension API has no global custom-message invalidation hook. A cached tool definition keeps its original shell selection, and a definition originally resolved while disabled stays native until Pi resolves it again.

@@ -35,7 +35,7 @@ import { createConfigSourceAdapter, readSessionAuthorization } from "./config-se
 import { registerDetachedEditor } from "./detached-editor.js";
 import { createImagePreviewRuntime } from "./image-preview-runtime.js";
 import { buildOperationalState } from "./operational-state.js";
-import { usageFromSession } from "./session-usage.js";
+import { bashRevisionFromSession, usageFromSession } from "./session-usage.js";
 import { collectToolDetails } from "./startup-resources.js";
 import { registerPublicToolRenderers } from "./tool-renderers.js";
 
@@ -152,29 +152,19 @@ export function createPiStyleSessionCoordinator(pi: ExtensionAPI, hooks: Compati
 			mergedSummaryGlyph: authorization.ascii ? ">" : "◈",
 		} satisfies ToolsRenderConfig);
 	};
-	/**
-	 * Hide Pi's "Thinking..." placeholder label: an empty label renders zero
-	 * lines, so the thinking block leaves no trace while content stays hidden.
-	 * Passing undefined restores the default label.
-	 *
-	 * Gated on the certified `updateContent` surface actually being installed:
-	 * blanking without the patch leaves Pi's native invisible-row gap (worse
-	 * than the label it replaces), so an unsupported runtime identity keeps the
-	 * native `Thinking...` label instead.
-	 */
-	const thinkingCollapseInstalled = (): boolean => {
-		const records = compatibility.report?.recordSnapshots ?? [];
-		return records.some(
-			(record) =>
-				record.subtype === "native-assistant-message" &&
-				record.method === "updateContent" &&
-				record.shape === "installed" &&
-				!record.disposed,
-		);
-	};
+	// Modern Pi skips empty hidden-thinking labels, including their spacing.
 	const applyMessagesConfig = (config: import("../domain/config-types.js").NormalizedPiStyleConfig) => {
 		sessionUi?.setHiddenThinkingLabel?.(
-			config.messages.hideThinkingLabel && thinkingCollapseInstalled() ? "" : undefined,
+			active &&
+				tuiSession &&
+				config.enabled &&
+				config.messages.enabled &&
+				authorization.core &&
+				authorization.assistant &&
+				productGate !== "deny" &&
+				config.messages.hideThinkingLabel
+				? ""
+				: undefined,
 		);
 		// User-prompt image previews (ADR 0008) + clipboard image input (ADR
 		// 0009): the leaves gate their respective sides (preview: stage+render;
@@ -187,8 +177,8 @@ export function createPiStyleSessionCoordinator(pi: ExtensionAPI, hooks: Compati
 		imagePreviews.configure(sessionUi, active && tuiSession && config.enabled && config.messages.showImagePreviews);
 	};
 	/**
-	 * Auto-apply the configured pi-style theme (default "titanium") once per TUI
-	 * session before any surface captures the active theme, so a fresh install
+	 * Auto-apply the configured pi-style theme (default "titanium") on initial TUI
+	 * startup before any surface captures the active theme, so a fresh install
 	 * renders with the intended palette. Failure-safe: an unresolvable target is
 	 * never passed to Pi (its setTheme falls back to the dark theme on load
 	 * error, which would clobber the user's theme), and "off" disables the
@@ -201,10 +191,11 @@ export function createPiStyleSessionCoordinator(pi: ExtensionAPI, hooks: Compati
 		const target = config.theme.autoApply;
 		if (!config.enabled || ctx.mode !== "tui" || !target || target === "off") return;
 		const ui = ctx.ui;
-		if (ui?.theme?.name === target) return;
 		// Resolve before switching (see failure-safe note above).
-		if (!ui?.getTheme?.(target)) return;
-		ui.setTheme?.(target);
+		const theme = ui?.getTheme?.(target);
+		if (!theme) return;
+		// Passing a name persists global settings; a resolved Theme is session-only.
+		if (ui.theme?.name !== target) ui.setTheme?.(theme);
 	};
 	const app: PiStyleApp = createPiStyleApp(
 		undefined,
@@ -221,17 +212,18 @@ export function createPiStyleSessionCoordinator(pi: ExtensionAPI, hooks: Compati
 			// Apply render-scoped tool config live so `/pi-style set tools.*` takes
 			// effect immediately (line budgets, dimOutput, open-tree glyph, …).
 			applyToolsRenderConfig(config);
-			applyMessagesConfig(config);
 			publicTools.configure(false);
 			stopAllElapsedTickers();
 			if (compatibility.report) {
 				const cleanup = compatibility.dispose();
 				if (!cleanup.complete) {
+					applyMessagesConfig(config);
 					syncOperational(config);
 					return;
 				}
 			}
 			compatibility.install(config, tuiSession, productGate);
+			applyMessagesConfig(config);
 			syncPublicTools(config);
 			syncOperational(config);
 		},
@@ -239,6 +231,24 @@ export function createPiStyleSessionCoordinator(pi: ExtensionAPI, hooks: Compati
 
 	return {
 		app,
+		teammateMessagesEnabled: () =>
+			active &&
+			tuiSession &&
+			authorization.core &&
+			authorization.specialBlocks &&
+			productGate !== "deny" &&
+			app.config.enabled &&
+			app.config.messages.enabled &&
+			app.config.messages.specialBlocks,
+		teammateToolsEnabled: () =>
+			active &&
+			tuiSession &&
+			authorization.core &&
+			authorization.tools &&
+			productGate !== "deny" &&
+			app.config.enabled &&
+			app.config.tools.enabled &&
+			app.config.tools.style === "compact-box",
 		resetImagePreviews: () => imagePreviews.reset(),
 		invalidateTools: () => {
 			publicTools.prune((id) => getTurnEntry(id) !== undefined);
@@ -305,8 +315,9 @@ export function createPiStyleSessionCoordinator(pi: ExtensionAPI, hooks: Compati
 			productGate = app.productPolicy.corePatchGate;
 			active = true;
 			compatibility.install(app.config, ctx.mode === "tui", productGate);
-			// Auto-apply the configured theme before surfaces capture the active one.
-			applyAutoTheme(app.config, ctx);
+			// Rebind applies saved settings after extension handlers. Native Pi owns
+			// reload/new/resume/fork themes; only initial startup auto-applies ours.
+			if (event.reason === "startup") applyAutoTheme(app.config, ctx);
 			// Session-scoped render configuration for the boxed tool/message surfaces.
 			// Populate the thought theme BEFORE blanking/rebuilding hidden labels: the
 			// UI setter immediately calls updateContent on historical components.
@@ -346,6 +357,7 @@ export function createPiStyleSessionCoordinator(pi: ExtensionAPI, hooks: Compati
 								sessionUsage: {
 									getLeafId: () => ctx.sessionManager.getLeafId(),
 									getUsage: () => usageFromSession(ctx.sessionManager),
+									getBashRevision: () => bashRevisionFromSession(ctx.sessionManager),
 								},
 							}
 						: {}),
@@ -364,7 +376,7 @@ export function createPiStyleSessionCoordinator(pi: ExtensionAPI, hooks: Compati
 			syncPublicTools(app.config);
 			syncOperational(app.config);
 		},
-		shutdown(): void {
+		shutdown(reason: "quit" | "reload" | "new" | "resume" | "fork" = "resume"): void {
 			startGeneration++;
 			imagePreviews.stop();
 			// Retained selectors still cover legacy render-before-bind rows.
@@ -383,19 +395,11 @@ export function createPiStyleSessionCoordinator(pi: ExtensionAPI, hooks: Compati
 			resetTurnRegistry();
 			stopAllElapsedTickers();
 			app.sessionShutdown();
-			// Mark the retained wrappers as an explicit handoff. A fresh extension
-			// coordinator can then restore and reinstall them at its session_start;
-			// without this marker, a live owner remains a conflict and is never stolen.
-			if (compatibility.report) retainPiCompatibilityProbe(compatibility.report);
-			// Tier C prototype patches stay installed across session switches. Pi renders
-			// the restored chat (renderBeforeBind) AFTER session_shutdown but BEFORE the
-			// next session_start, so disposing here would rebuild the resumed tool and
-			// special-block surfaces with native prototypes and they would never be
-			// re-decorated (their boxed output is derived once at updateDisplay time and
-			// cached; a later frame render does not re-invoke the renderer selectors).
-			// The next start() disposes this report (restoring the native identities)
-			// and reinstalls before any new render. On process exit (reason "quit") the
-			// terminal is torn down immediately after, so retained patches are harmless.
+			// Preserve render-before-bind on session switches. Reload also rebuilds
+			// history before session_start, but may remove pi-style entirely: prioritize
+			// safe removal over retaining decorations in that unobservable gap.
+			if (reason === "reload" || reason === "quit") compatibility.dispose();
+			else if (compatibility.report) retainPiCompatibilityProbe(compatibility.report);
 		},
 	};
 }

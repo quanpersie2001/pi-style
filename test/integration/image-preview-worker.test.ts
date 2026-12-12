@@ -231,7 +231,7 @@ describe("isolated public image preview worker", () => {
 			await vi.waitFor(() => expect(createWorker).toHaveBeenCalledOnce());
 			if (mode === "abort") controller.abort();
 			if (mode === "error") worker.emit("error", new Error("failed"));
-			if (mode === "success") worker.emit("message", undefined);
+			if (mode === "success") worker.emit("message", { type: "pi-style-image-preview-result", result: undefined });
 			await vi.waitFor(() => expect(worker.terminate).toHaveBeenCalledOnce());
 			expect(settled).toBe(false);
 			expect(await process({ data: "", mimeType: "image/png" }, signal())).toBeUndefined();
@@ -240,6 +240,31 @@ describe("isolated public image preview worker", () => {
 			expect(await pending).toBeUndefined();
 		},
 	);
+
+	it.each(["result", "abort", "timeout"])("ignores worker control traffic before %s", async (mode) => {
+		const worker = new EventEmitter() as Worker;
+		Object.defineProperty(worker, "threadId", { value: -1 });
+		worker.terminate = vi.fn(async () => 0);
+		const createWorker = vi.fn(() => worker);
+		const process = createPreviewImageProcessor({ resolveModuleUrl: () => moduleUrl, createWorker, timeoutMs: 200 });
+		const controller = new AbortController();
+		const pending = process({ data: "", mimeType: "image/png" }, controller.signal);
+		await vi.waitFor(() => expect(createWorker).toHaveBeenCalledOnce());
+		for (const message of [
+			undefined,
+			{ type: "watch:require", data: "file" },
+			{ data: "AAAA" },
+			{ type: "pi-style-image-preview-result", result: { data: "AAAA", mimeType: "image/png" } },
+		]) {
+			worker.emit("message", message);
+		}
+		expect(worker.terminate).not.toHaveBeenCalled();
+		if (mode === "abort") controller.abort();
+		if (mode === "result") worker.emit("message", { type: "pi-style-image-preview-result", result: undefined });
+		expect(await pending).toBeUndefined();
+		expect(worker.terminate).toHaveBeenCalledOnce();
+		expect(worker.listenerCount("message")).toBe(0);
+	});
 
 	it("contains the public synchronous fallback when nested workers are denied", async () => {
 		const probe = pathToFileURL(join(directory, "permission-probe.mjs"));
@@ -297,7 +322,7 @@ await import(${JSON.stringify(workerUrl.href)});`,
 			const worker = new EventEmitter() as Worker;
 			Object.defineProperty(worker, "threadId", { value: -1 });
 			worker.terminate = vi.fn(async () => 0);
-			queueMicrotask(() => worker.emit("message", undefined));
+			queueMicrotask(() => worker.emit("message", { type: "pi-style-image-preview-result", result: undefined }));
 			return worker;
 		});
 		const process = createPreviewImageProcessor({ resolveModuleUrl: root, createWorker, timeoutMs: 20 });

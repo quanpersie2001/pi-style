@@ -1,20 +1,15 @@
-// Sync clipboard-image presence probe (ADR 0009 instant-marker surface).
-//
-// Pi's built-in paste reads the clipboard asynchronously (native module,
-// ~90ms for a screenshot) before it can tell whether the clipboard even holds
-// an image. The native module also exposes a synchronous hasImage() poll —
-// resolving it through Pi's own install lets the editor insert the
-// `[Image #N] ` marker at keystroke time (zero-latency feedback) instead of
-// after the read, while text pastes stay untouched (no marker flash).
-//
-// Resolution mirrors Pi's clipboard-native.js: require "@mariozechner/clipboard"
-// relative to the pi-coding-agent package, where the module is installed.
-// Unresolvable (bundled/aliased hosts, Termux) → null → caller falls back to
-// the artifact-time marker path.
+// Modern hosts own async clipboard paste; only older hosts use the optional
+// synchronous presence probe for instant markers.
 
 import { realpathSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
+import * as tui from "@earendil-works/pi-tui";
+import { clipboardTimeout, MAX_ATTACHABLE_BYTES } from "./pending-images.js";
+
+const modernClipboard = (
+	tui as { getNativeClipboard?: () => { getImage(): Promise<Uint8Array | null | undefined> } | undefined }
+).getNativeClipboard;
 
 interface ClipboardPresenceModule {
 	hasImage(): boolean;
@@ -32,11 +27,11 @@ let cachedModule: ClipboardPresenceModule | null | undefined;
 function clipboardResolutionRoots(): string[] {
 	const roots: string[] = [];
 	const argvMain = process.argv[1];
-	if (typeof argvMain === "string" && argvMain.startsWith("/")) {
+	if (typeof argvMain === "string" && isAbsolute(argvMain)) {
 		try {
-			roots.push(dirname(realpathSync(argvMain)));
+			roots.push(join(dirname(realpathSync(argvMain)), "clipboard-resolver.cjs"));
 		} catch {
-			roots.push(dirname(argvMain));
+			roots.push(join(dirname(argvMain), "clipboard-resolver.cjs"));
 		}
 	}
 	roots.push(import.meta.url);
@@ -71,6 +66,8 @@ function loadClipboardModule(): ClipboardPresenceModule | null {
  * gate instant feedback — fall back to the async path instead).
  */
 export function clipboardHasImageSync(): boolean | null {
+	// No sync presence API on modern hosts: let native paste handle it.
+	if (modernClipboard) return null;
 	const clipboard = loadClipboardModule();
 	if (!clipboard || typeof clipboard.hasImage !== "function") return null;
 	try {
@@ -81,24 +78,46 @@ export function clipboardHasImageSync(): boolean | null {
 }
 
 /**
- * Read the clipboard image bytes directly through the native module (PNG on
- * platforms where the module reports images). Null when unavailable or the
+ * Read original clipboard bytes through the public native API when available,
+ * otherwise the optional legacy module (PNG). Null when unavailable or the
  * clipboard holds no image — callers fall back to artifact-time handling.
  * `skipPresenceProbe`: for callers that already confirmed presence via
  * hasImage() (the owned-paste path probes at keystroke time) — skips the
- * redundant second native probe. Default behavior is unchanged.
+ * redundant second legacy native probe. Modern APIs have no presence probe.
  */
 export async function readClipboardImageBinary(options: { skipPresenceProbe?: boolean } = {}): Promise<{
 	bytes: Uint8Array;
+	mimeType?: string;
 } | null> {
+	if (modernClipboard) {
+		try {
+			const bytes = await clipboardTimeout(Promise.resolve(modernClipboard()?.getImage()), undefined);
+			if (!bytes?.length || bytes.length > MAX_ATTACHABLE_BYTES) return null;
+			// Native helpers may return PNG, JPEG, GIF or WebP; preserve the bytes.
+			const signature = Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(bytes.byteLength, 12));
+			const mimeType =
+				signature[0] === 0x89 && signature.toString("ascii", 1, 4) === "PNG"
+					? "image/png"
+					: signature[0] === 0xff && signature[1] === 0xd8
+						? "image/jpeg"
+						: signature.toString("ascii", 0, 3) === "GIF"
+							? "image/gif"
+							: signature.toString("ascii", 0, 4) === "RIFF" && signature.toString("ascii", 8, 12) === "WEBP"
+								? "image/webp"
+								: undefined;
+			return mimeType ? { bytes, mimeType } : null;
+		} catch {
+			return null;
+		}
+	}
 	const clipboard = loadClipboardModule();
 	if (!clipboard || typeof clipboard.hasImage !== "function" || typeof clipboard.getImageBinary !== "function") {
 		return null;
 	}
 	try {
 		if (!options.skipPresenceProbe && !clipboard.hasImage()) return null;
-		const imageData = await clipboard.getImageBinary();
-		if (!imageData || imageData.length === 0) return null;
+		const imageData = await clipboardTimeout(clipboard.getImageBinary(), undefined);
+		if (!imageData || imageData.length === 0 || imageData.length > MAX_ATTACHABLE_BYTES) return null;
 		const bytes = imageData instanceof Uint8Array ? imageData : Uint8Array.from(imageData);
 		return bytes.length > 0 ? { bytes } : null;
 	} catch {

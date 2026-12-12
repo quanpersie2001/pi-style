@@ -303,7 +303,7 @@ function validCustomItem(item: unknown): boolean {
 }
 function validLeaf(path: string, value: unknown): boolean {
 	if (BOOL_PATHS.has(path)) return typeof value === "boolean";
-	if (ENUMS[path]) return typeof value === "string" && ENUMS[path].includes(value);
+	if (Object.hasOwn(ENUMS, path)) return typeof value === "string" && ENUMS[path]?.includes(value) === true;
 	if (path === "theme.autoApply") return typeof value === "string" && value !== "";
 	if (path === "statusLine.separator" || path === "tools.style" || path === "editor.hint")
 		return typeof value === "string";

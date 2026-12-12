@@ -187,7 +187,9 @@ export function detachedToolRenderers(name: string): ToolRenderers | undefined {
 			);
 		},
 		renderResult(result, options, theme, ctx) {
-			const details = result.details as { diff?: unknown; truncation?: { truncated?: boolean } } | undefined;
+			const details = result.details as
+				| { diff?: unknown; truncation?: { truncated?: boolean }; imageUnsupportedByModel?: string }
+				| undefined;
 			const text = detachedText(getTextOutput(result) || (typeof details?.diff === "string" ? details.diff : ""));
 			const images =
 				!ctx.showImages || !getCapabilities().images
@@ -206,6 +208,14 @@ export function detachedToolRenderers(name: string): ToolRenderers | undefined {
 					theme,
 					() => [
 						...lines.map((line) => theme.fg(ctx.isError ? "error" : config.dimOutput ? "dim" : "toolOutput", line)),
+						...(name === "read" && details?.imageUnsupportedByModel
+							? [
+									theme.fg(
+										"warning",
+										`[${detachedText(details.imageUnsupportedByModel)} does not support images; it saw a placeholder instead]`,
+									),
+								]
+							: []),
 						...(details?.truncation?.truncated ? [theme.fg("muted", "[native tool output truncated]")] : []),
 						...(options.expanded && omitted > 0
 							? [theme.fg("muted", `… ${omitted} more lines omitted by render budget`)]

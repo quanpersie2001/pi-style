@@ -91,7 +91,7 @@ describe("resumed-session rendering (renderBeforeBind ordering)", () => {
 		// In-app resume: Pi emits session_shutdown, renders the restored chat
 		// (renderBeforeBind) while the retained patches are still active, then emits
 		// session_start which restores the previous generation and reinstalls.
-		await host.sessionShutdown();
+		await host.emit("session_shutdown", { type: "session_shutdown", reason: "resume" });
 		const renderedDuringGap = renderRestoredChat();
 		await host.sessionStart();
 

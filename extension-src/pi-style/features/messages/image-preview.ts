@@ -29,6 +29,7 @@
 
 import { type Component, truncateToWidth } from "@earendil-works/pi-tui";
 import { type ImagePreviewPreparation, previewDimensions, previewMetadata } from "./image-preview-preparation.js";
+import type { PreviewImageDimensions } from "./image-preview-types.js";
 import { getMessagesRenderConfig } from "./render-config.js";
 
 /** Session-entry customType for user-prompt image previews. */
@@ -41,14 +42,27 @@ export const IMAGE_PREVIEW_EXPANDED_MAX_WIDTH_CELLS = 60;
 export const IMAGE_PREVIEW_MIN_WIDTH_CELLS = 8;
 export const IMAGE_PREVIEW_MAX_WIDTH_CELLS = 60;
 
-/** Persisted entry payload: base64 data + mime type per attached image. */
+/** Persistence budgets count base64 as UTF-16 bytes (not decoded image bytes). */
+export const IMAGE_PREVIEW_PERSISTENCE_LIMITS = {
+	images: 16,
+	imageBytes: 512 * 1024,
+	dataBytes: 2 * 1024 * 1024,
+} as const;
+
 export interface ImagePreviewImage {
 	readonly data: string;
 	readonly mimeType: string;
 }
 
+interface OmittedPreviewImage {
+	readonly omitted: true;
+	readonly mimeType: string;
+	readonly dimensions?: PreviewImageDimensions;
+}
+
 export interface ImagePreviewEntryData {
-	readonly images: readonly ImagePreviewImage[];
+	readonly images: readonly (ImagePreviewImage | OmittedPreviewImage)[];
+	readonly omittedCount?: number;
 }
 
 /**
@@ -77,8 +91,65 @@ function isPreviewableImage(value: unknown): value is ImagePreviewImage {
  */
 export function stageImagePreviewData(images: readonly unknown[]): ImagePreviewEntryData | undefined {
 	if (!getMessagesRenderConfig().showImagePreviews) return undefined;
-	const valid = images.filter(isPreviewableImage).map((image) => ({ data: image.data, mimeType: image.mimeType }));
-	return valid.length > 0 ? { images: valid } : undefined;
+	const candidates: ImagePreviewImage[] = [];
+	let omittedCount = 0;
+	for (const image of images) {
+		if (!isPreviewableImage(image)) continue;
+		if (candidates.length < IMAGE_PREVIEW_PERSISTENCE_LIMITS.images) candidates.push(image);
+		else omittedCount++;
+	}
+	return boundPreviewData(candidates, omittedCount);
+}
+
+function boundPreviewData(
+	images: readonly unknown[],
+	omittedCount = 0,
+	legacy = false,
+): ImagePreviewEntryData | undefined {
+	const bounded: (ImagePreviewImage | OmittedPreviewImage)[] = [];
+	let bytes = 0;
+	for (const image of images.slice(0, IMAGE_PREVIEW_PERSISTENCE_LIMITS.images)) {
+		if (isPreviewableImage(image)) {
+			const mimeType = /^image\/[a-z0-9.+-]{1,40}$/i.test(image.mimeType) ? image.mimeType : "image/unknown";
+			const cost = image.data.length * 2;
+			if (
+				cost <= (legacy ? 40 * 1024 * 1024 : IMAGE_PREVIEW_PERSISTENCE_LIMITS.imageBytes) &&
+				bytes + cost <= (legacy ? 64 * 1024 * 1024 : IMAGE_PREVIEW_PERSISTENCE_LIMITS.dataBytes)
+			) {
+				bounded.push(legacy ? image : { data: image.data, mimeType });
+				bytes += cost;
+			} else {
+				const dimensions = previewDimensions(image);
+				bounded.push({ omitted: true, mimeType, ...(dimensions ? { dimensions } : {}) });
+			}
+		} else if (
+			image &&
+			typeof image === "object" &&
+			(image as OmittedPreviewImage).omitted === true &&
+			typeof (image as OmittedPreviewImage).mimeType === "string"
+		) {
+			const value = image as OmittedPreviewImage;
+			const dims = value.dimensions;
+			const dimensions =
+				dims &&
+				Number.isInteger(dims.widthPx) &&
+				Number.isInteger(dims.heightPx) &&
+				dims.widthPx > 0 &&
+				dims.heightPx > 0 &&
+				dims.widthPx <= 16384 &&
+				dims.heightPx <= 16384 &&
+				dims.widthPx * dims.heightPx <= 24_000_000
+					? dims
+					: undefined;
+			bounded.push({
+				omitted: true,
+				mimeType: /^image\/[a-z0-9.+-]{1,40}$/i.test(value.mimeType) ? value.mimeType : "image/unknown",
+				...(dimensions ? { dimensions } : {}),
+			});
+		} else return undefined;
+	}
+	const remaining = omittedCount + Math.max(0, images.length - IMAGE_PREVIEW_PERSISTENCE_LIMITS.images);
+	return bounded.length ? { images: bounded, ...(remaining ? { omittedCount: remaining } : {}) } : undefined;
 }
 
 /** Flush a staged preview as a session entry (display-only CustomEntry). */
@@ -88,12 +159,13 @@ export function flushImagePreviewEntry(pi: ImagePreviewHostPort, data: ImagePrev
 }
 
 /** Validated images from a persisted entry's data field; undefined = malformed. */
-function previewImagesFromEntryData(data: unknown): readonly ImagePreviewImage[] | undefined {
+function previewImagesFromEntryData(data: unknown): ImagePreviewEntryData | undefined {
 	if (!data || typeof data !== "object") return undefined;
-	const images = (data as { images?: unknown }).images;
+	const { images, omittedCount } = data as { images?: unknown; omittedCount?: unknown };
 	if (!Array.isArray(images) || images.length === 0) return undefined;
-	if (!images.every(isPreviewableImage)) return undefined;
-	return images;
+	if (omittedCount !== undefined && (!Number.isSafeInteger(omittedCount) || (omittedCount as number) < 0))
+		return undefined;
+	return boundPreviewData(images, omittedCount as number | undefined, true);
 }
 
 type FgColor = (color: string, text: string) => string;
@@ -108,8 +180,8 @@ export function renderImagePreviewEntry(
 	// Pi omits CustomEntries whose renderer returns undefined at admission.
 	// Keep valid disabled entries mounted so ON can hydrate them later. Their
 	// content is zero lines while OFF; Pi retains its own one-line spacer.
-	const images = previewImagesFromEntryData((entry as { data?: unknown } | null | undefined)?.data);
-	if (!images) return undefined;
+	const payload = previewImagesFromEntryData((entry as { data?: unknown } | null | undefined)?.data);
+	if (!payload) return undefined;
 	const fg = (theme as { fg?: FgColor } | null | undefined)?.fg;
 	if (typeof fg !== "function") return undefined;
 	const expanded = (options as { expanded?: boolean } | null | undefined)?.expanded === true;
@@ -123,17 +195,26 @@ export function renderImagePreviewEntry(
 				? IMAGE_PREVIEW_EXPANDED_MAX_WIDTH_CELLS
 				: Math.min(config.previewMaxWidth, IMAGE_PREVIEW_MAX_WIDTH_CELLS);
 			const lines: string[] = [];
-			for (const [index, image] of images.entries()) {
-				const prepared = preparation?.render(image, Math.min(width, Math.max(1, cap + 2)), themed);
-				const dims = prepared?.originalDimensions ?? previewDimensions(image);
+			for (const [index, image] of payload.images.entries()) {
+				const omitted = "omitted" in image;
+				const prepared = !omitted
+					? preparation?.render(image, Math.min(width, Math.max(1, cap + 2)), themed)
+					: undefined;
+				const dims = omitted ? image.dimensions : (prepared?.originalDimensions ?? previewDimensions(image));
 				if (index > 0) lines.push("");
 				lines.push(
 					truncateToWidth(themed.fg("dim", `#${index + 1}${dims ? ` · ${dims.widthPx}×${dims.heightPx}` : ""}`), width),
 				);
 				lines.push(
-					...(prepared?.lines ?? previewMetadata(image, themed, dims).map((line) => truncateToWidth(line, width))),
+					...(omitted
+						? [truncateToWidth(themed.fg("toolOutput", `[${image.mimeType} · preview omitted]`), width)]
+						: (prepared?.lines ?? previewMetadata(image, themed, dims).map((line) => truncateToWidth(line, width)))),
 				);
 			}
+			if (payload.omittedCount)
+				lines.push(
+					truncateToWidth(themed.fg("dim", `[${payload.omittedCount} additional image previews omitted]`), width),
+				);
 			return lines;
 		},
 	};

@@ -76,21 +76,32 @@ function boxedContext(context: unknown): BoxedToolContext | undefined {
 /** Public renderer selection works even when a new Pi release fails the
  * fingerprint-gated compatibility patch. The native self shell suppresses
  * zero-line batch members. Never register or replace pi-teams' execution. */
-export function registerTeammateToolRenderers(pi: ExtensionAPI): void {
+export function registerTeammateToolRenderers(pi: ExtensionAPI, enabled: () => boolean = () => true): void {
 	(pi as ExtensionAPI & PublicToolRendererHost).registerToolRenderer?.((name, next) => {
-		if (!TEAM_TOOL_NAMES.has(name)) return next();
+		if (!enabled() || !TEAM_TOOL_NAMES.has(name)) return next();
+		// Pi caches the resolved definition: selection-time gating alone is insufficient.
+		const native = next();
 		return ownToolRenderers({
 			renderShell: "self",
 			// Pi 1.2 types the callback inputs as `Static<TParams>` (concretely
 			// `unknown`) and `ToolRenderContext<TState, Static<TParams>>`; hosts
 			// pass plain records. Narrow at the boundary instead of casting.
 			renderCall: (args, theme, context) => {
+				if (!enabled()) {
+					if (native?.renderCall) return native.renderCall(args, theme, context);
+					// Pi catches renderer errors and builds its native call fallback.
+					throw new Error("pi-style teammate presentation disabled");
+				}
 				const boxed = boxedContext(context);
 				return boxed && isRecord(args)
 					? withToolOutputPad(renderBoxedToolCall(name, args, theme, boxed), boxed)
 					: EMPTY_RENDER;
 			},
 			renderResult: (result, options, theme, context) => {
+				if (!enabled()) {
+					if (native?.renderResult) return native.renderResult(result, options, theme, context);
+					throw new Error("pi-style teammate presentation disabled");
+				}
 				const boxed = boxedContext(context);
 				return boxed
 					? withToolOutputPad(renderBoxedToolResult(name, result, options, theme, boxed), boxed)
