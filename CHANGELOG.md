@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.5.23] - 2026-12-13
+
+### Performance
+
+- *(startup)* Precompile pi-style with host bindings and verify packed reloads
+
 ## [0.5.22] - 2026-12-12
 
 ### Bug Fixes
