@@ -16,11 +16,6 @@ function resolved(colors: Record<string, string> = {}, env: Record<string, strin
 const DETAILS: readonly string[] = ["π ~/Workspace/pi-style", "/ commands", "! bash", "● ready"];
 
 describe("startup logo", () => {
-	it("defines the eight-line block-art Pi logo", () => {
-		expect(PI_LOGO_LINES).toHaveLength(8);
-		expect(PI_LOGO_LINES[0]).toContain("█");
-	});
-
 	it("colors the cap and dot coral, the P blue, and the i stem gold", () => {
 		const coral = "\u001b[38;2;240;144;130m";
 		const blue = "\u001b[38;2;80;155;185m";

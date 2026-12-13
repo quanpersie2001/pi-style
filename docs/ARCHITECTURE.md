@@ -22,7 +22,7 @@ extension-src/pi-style/
                 operational-state, commands, session-usage, startup-resources
 ```
 
-Themes live under `themes/`, tests under `test/{unit,render,integration,performance,e2e,helpers}`, and the ESM bundle compiles to `dist/extensions/pi-style.js`.
+Themes live under `themes/`, tests under `test/{unit,render,integration,performance,e2e,helpers}`, and the startup factory compiles to `dist/extensions/pi-style.cjs`.
 
 ## Layer model
 
@@ -123,7 +123,8 @@ Public Pi APIs are used directly. Reflective/internal access is isolated behind 
 ## Build and package architecture
 
 - strict TypeScript, ESM source, tsup build;
-- Pi extension entry at `extension-src/pi-style/pi/index.ts` — loaded through Pi's jiti loader so `@earendil-works/*` resolve to the runtime instances; the ESM bundle under `dist/extensions/pi-style.js` is a compile check;
+- Pi loads `extension-src/pi-style/pi/entry.ts` through Jiti. This adapter passes Pi's own SDK/TUI modules to the prebuilt CommonJS factory, including the on-demand preview API. The factory runs with a fresh closure on every load. Only its own cache key is evicted on reload; no host module is evicted. `import.meta.url` inside the factory points at the bundle so the worker resolves beside it;
+- npm ships the adapter, factory, preview worker, themes and editor source for older pi-teams border-color detection. `prepack` rebuilds the factory. A git checkout without a bundle falls back to `pi/index.ts`; a broken bundle fails visibly instead of retrying with a second implementation;
 - Pi core packages are peer dependencies and externals;
 - optional theme resources ship under `themes/`;
 - no public library entry: reusable pure contracts are not yet externally consumed.

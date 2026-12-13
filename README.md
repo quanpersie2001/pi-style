@@ -39,10 +39,10 @@ All certified surfaces are **on by default**. The single OFF switch is:
 pi install npm:@quandev104/pi-style
 ```
 
-Run a real TUI session with the extension source (development):
+npm installs use a prebuilt factory. In a checkout, run `npm run build` then `pi -ne -e .` to exercise the packaged startup path. Rebuild after source changes (`npm run dev` watches them). To load the source directly instead:
 
 ```bash
-pi -e ./extension-src/pi-style/pi/index.ts
+pi -ne -e ./extension-src/pi-style/pi/index.ts
 
 # Optional session title (Pi built-in) + editor-frame color (pi-style extension):
 pi --name "Expand brand components" --color '#e879f9'
@@ -256,8 +256,7 @@ Verification: `npm test -- test/performance/presentation-buffer*.test.ts --silen
 (native rebuild counts and deterministic lifecycle contracts),
 `npx vitest bench --run test/performance/presentation-buffer.bench.ts`
 ([decorated mixed-content measurements](docs/benchmarks/pi-1.5.2-streaming.md)), and
-`npm test -- test/performance/message-render-benchmark.test.ts` (synthetic
-message-decoration timing, not interactive terminal latency). Chat virtualization
+`npm test -- test/performance/message-decoration-cache.test.ts test/performance/scheduler-runtime-lifecycle.test.ts` (cache hits, streaming bypass and deterministic scheduling). Chat virtualization
 is **not implemented**: this release preserves Pi's complete component tree and
 history instead of parking private chat children. Long-chat benefit here is
 limited to caching finished message renders.

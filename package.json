@@ -23,19 +23,21 @@
   "pi": {
     "image": "https://raw.githubusercontent.com/quanpersie2001/pi-style/refs/heads/main/assets/demo.png",
     "extensions": [
-      "./extension-src/pi-style/pi/index.ts"
+      "./extension-src/pi-style/pi/entry.ts"
     ],
     "themes": [
       "./themes"
     ]
   },
   "files": [
-    "dist",
+    "dist/extensions/pi-style.cjs",
+    "dist/extensions/image-preview-worker.mjs",
     "themes",
     "README.md",
     "CHANGELOG.md",
     "LICENSE",
-    "extension-src"
+    "extension-src/pi-style/pi/entry.ts",
+    "extension-src/pi-style/features/editor/index.ts"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -47,9 +49,10 @@
     "test:rendering-and-runtime-contracts": "vitest run test/render/*.test.ts test/performance/*.test.ts test/e2e/*.test.ts --exclude test/performance/perf-regression.test.ts",
     "test:watch": "vitest",
     "build": "tsup",
-    "package:smoke": "node --input-type=module -e \"const manifest = await import('./package.json', { with: { type: 'json' } }); const entry = manifest.default.pi.extensions[0]; if (entry !== './extension-src/pi-style/pi/index.ts') throw new Error('invalid Pi extension manifest path: ' + entry); const { readFileSync } = await import('node:fs'); const source = readFileSync('./extension-src/pi-style/pi/index.ts', 'utf8'); if (!/export\\s+default\\s+function/.test(source)) throw new Error('extension TS entry has no default factory'); if (!source.includes('createPiStyleSessionCoordinator')) throw new Error('extension TS entry missing coordinator wiring'); console.log('package smoke: extension TS entry valid (jiti loads with Pi runtime aliases)');\"",
+    "package:smoke": "node scripts/package-smoke.mjs",
     "dev": "tsup --watch",
-    "check": "npm run typecheck && npm run lint && npm run depcruise && npm run test && npm run test:perf && npm run build && npm run package:smoke"
+    "check": "npm run typecheck && npm run lint && npm run depcruise && npm run test && npm run test:perf && npm run build && npm run package:smoke",
+    "prepack": "npm run build"
   },
   "peerDependencies": {
     "@earendil-works/pi-agent-core": ">=0.83.0 <0.86.0 || >=0.99.0 <0.100.0 || >=1.0.0 <1.11.0",

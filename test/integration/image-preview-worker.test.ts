@@ -1,8 +1,8 @@
 import { EventEmitter } from "node:events";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import { deflateSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -113,18 +113,9 @@ describe("isolated public image preview worker", () => {
 		expect(await processor()({ data: animated.toString("base64"), mimeType: "image/webp" }, signal())).toBeUndefined();
 	});
 
-	it("runs the shipped worker in npm packed-source layout", async () => {
-		// npm's files allowlist ships extension-src; no private package-layout assumptions.
-		const manifest = JSON.parse(await readFile(new URL("../../package.json", import.meta.url), "utf8"));
-		expect(manifest.files).toContain("extension-src");
-		const packed = join(directory, "package/extension-src/pi-style/pi/image-preview-worker.mjs");
-		await cp(fileURLToPath(workerUrl), packed, { recursive: true });
-		await assertRealImages(pathToFileURL(packed));
-	}, 20_000);
-
 	it("resolves the public host manifest for alias-only managed installs", async () => {
 		const host = join(directory, "host");
-		await cp(fileURLToPath(workerUrl), join(host, "unused.mjs"), { recursive: true });
+		await mkdir(host);
 		await writeFile(
 			join(host, "package.json"),
 			JSON.stringify({ exports: { ".": { types: "./ignored.d.ts", import: "./public.mjs" } } }),

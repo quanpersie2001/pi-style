@@ -132,7 +132,7 @@ CI runs the full check stages with Pi `1.6.0`, `1.7.0`, `1.8.0`, `1.9.1`, and `1
 PI_STYLE_TEST_RUNTIME_ROOT=/absolute/path/to/pi-coding-agent npm test
 ```
 
-This override does not redirect ordinary package imports or typechecking. Install the four matching Pi development packages to validate the entire project against that version. Identity-artifact tests certify only selected/local installs by default, so unrelated managed releases cannot change CI results. To audit all installed managed/global builds explicitly, run `PI_STYLE_DISCOVER_INSTALLED_RUNTIMES=1 npx vitest run test/integration/identity-artifacts.test.ts`; this diagnostic fails loudly on unrecorded identities. Both artifacts are checked independently; the package smoke only validates source-entry wiring, not an interactive terminal launch.
+This override does not redirect ordinary package imports or typechecking. Install the four matching Pi development packages to validate the entire project against that version. Identity-artifact tests certify only selected/local installs by default, so unrelated managed releases cannot change CI results. To audit all installed managed/global builds explicitly, run `PI_STYLE_DISCOVER_INSTALLED_RUNTIMES=1 npx vitest run test/integration/identity-artifacts.test.ts`; this diagnostic fails loudly on unrecorded identities. Both artifacts are checked independently; the package smoke checks the extracted tarball and reload, not an interactive terminal launch.
 
 ## Windows and macOS platform smoke
 
@@ -140,6 +140,7 @@ The additive `platform-smoke` CI job runs on `windows-latest` and `macos-latest`
 
 ```sh
 npm run typecheck
+npm run build && npm run package:smoke
 npx vitest run test/integration/platform-smoke.test.ts test/unit/clipboard-path.test.ts test/unit/pending-image-bounds.test.ts
 npx biome check test/integration/platform-smoke.test.ts
 ```
@@ -154,6 +155,22 @@ The four platform integration tests exercise:
 The existing clipboard-path suite adds Windows drive/case/separator, spaces, and UNC token contracts; pending-image-bounds reuses the established size, deadline, stale-session and platform-open-flag tests. Those unit seams do not substitute for real filesystem/native loading checks. All settings/project/agent directories are temporary; the direct temp artifact uses a UUID and is removed. No test reads or writes the system clipboard, starts a model session, or uses user settings. No platform smoke test is skipped on Windows, and loader/native dependency failures fail the job rather than becoming broad fallback success.
 
 Local evidence: Darwin arm64, Node `24.13.0`, Pi `1.10.0`: **3 files / 17 tests passed**, typecheck and focused Biome passed. **Windows execution and both hosted Node 22 jobs remain pending CI**; adding a job is not evidence of a passing platform run. This bounded smoke does not cover Windows named pipes, POSIX FIFOs, cross-process lock contention, native clipboard permissions/backends, bundled/private prototype certification, full packaging, or real PTY/TUI startup/render/input. Linux suites and separate runtime/terminal validation cover their own contracts; the manual matrix below remains necessary.
+
+## Packaged startup
+
+`npm run build && npm run package:smoke` packs the built files without rerunning lifecycle scripts, extracts the real tarball outside the checkout, and loads it twice with Pi’s `DefaultResourceLoader`. It verifies registration, the shipped worker and legacy editor probe, and replacement of the compiled factory on reload. No host peer is installed in the fixture. The platform suite separately exercises the development source entry.
+
+For startup attribution, set `PI_TIMING=1` and compare `pi --offline --no-mcp -ne --no-session` with the same invocation plus `-e /path/to/extracted/package`. Count both module import **and** factory time; the adapter now loads compiled code during factory invocation. Compare first and repeat runs separately, use a temporary agent directory and empty project, and check editor input rather than timing process exit.
+
+Local PTY comparison (Darwin arm64, Node 24.13.0, bundled Pi 1.10.0, 120×40, offline, temporary HOME/agent/project, no MCP or inference). Five interleaved warm runs per configuration using the same workspace implementations of pi-style and pi-teams. The source baseline used the old manifests; the candidate used extracted npm archives. A tiny observer before and after the pair measured import + registration separately from session startup. Readiness required a typed sentinel to appear in the editor.
+
+| Configuration | Median load + registration | Median process to input echo | Range to input echo |
+| --- | ---: | ---: | ---: |
+| No extensions | — | 1.644 s | 0.535–2.442 s |
+| Both source entries | 2,958 ms | 5.853 s | 2.993–6.455 s |
+| Both packed factories | 42 ms | 2.259 s | 0.908–3.759 s |
+
+Machine load varied substantially. These are not CI thresholds, cold-cache guarantees, measurements of the user's complete extension set, or an estimate for another version of pi-teams. Session-start handlers still run. A separate tmux check opened `/agents` before and after `/reload` and observed 11 styled host wrappers and a custom editor both times.
 
 ## Local follow-up verification
 

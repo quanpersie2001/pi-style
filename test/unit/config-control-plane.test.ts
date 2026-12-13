@@ -665,21 +665,6 @@ describe("configuration control plane and composition", () => {
 		).toBe(0);
 	});
 
-	it("cleans temporary files after an atomic write failure", async () => {
-		const dir = await mkdtemp(join(tmpdir(), "pi-style-failure-"));
-		const path = join(dir, "settings.json");
-		const failingPort = {
-			read: async () => "{}",
-			writeAtomic: async () => {
-				throw new Error("rename failed");
-			},
-		};
-		await expect(writeScopedConfig(failingPort, path, { enabled: true })).rejects.toThrow("rename failed");
-		expect(
-			(await (await import("node:fs/promises")).readdir(dir)).filter((name) => name.includes(".pi-style-")).length,
-		).toBe(0);
-	});
-
 	it("serializes concurrent writes and cleans failed temporary files", async () => {
 		const dir = await mkdtemp(join(tmpdir(), "pi-style-concurrent-"));
 		const path = join(dir, "settings.json");

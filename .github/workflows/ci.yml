@@ -78,6 +78,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Build and reload the packed extension
+        run: npm run build && npm run package:smoke
+
       # Explicit file filters work in PowerShell too (no shell-expanded globs).
       - name: Native loading, persistence, and artifact smoke
         run: >-

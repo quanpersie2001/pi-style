@@ -27,6 +27,6 @@
 		}
 	},
 	"files": {
-		"includes": ["extension-src/**/*.ts", "test/**/*.ts", "*.ts"]
+		"includes": ["extension-src/**/*.ts", "test/**/*.ts", "scripts/package-smoke.mjs", "*.ts"]
 	}
 }

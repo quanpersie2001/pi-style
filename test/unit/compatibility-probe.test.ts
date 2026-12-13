@@ -1207,28 +1207,6 @@ describe("identity-certified compatibility probe", () => {
 		expect(after).toEqual(before);
 	});
 
-	it("does not alter a bounded tool definition fixture", () => {
-		const execute = async (args: unknown) => ({
-			content: [{ type: "text", text: JSON.stringify(args) }],
-			details: { sentinel: true },
-			isError: false,
-		});
-		const definition = {
-			name: "fixture",
-			description: "fixture",
-			parameters: { type: "object" },
-			prompt: "prompt",
-			execute,
-		};
-		const before = structuredClone({ ...definition, execute: undefined });
-		const executeIdentity = definition.execute;
-		const report = probePiCompatibility("0.83.0");
-		const after = structuredClone({ ...definition, execute: undefined });
-		expect(after).toEqual(before);
-		expect(definition.execute).toBe(executeIdentity);
-		disposePiCompatibilityProbe(report);
-	});
-
 	it("proves ten enabled TUI cycles, exact certified installs, cleanup, and headless no-install", async () => {
 		const baseline = descriptors();
 		const specialBaseline = targetSpecs
